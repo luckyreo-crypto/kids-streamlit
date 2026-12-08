@@ -1,5 +1,6 @@
 import streamlit as st
 import gspread
+from gspread.utils import rowcol_to_a1
 from google.oauth2.service_account import Credentials
 import pandas as pd
 import requests
@@ -16,15 +17,24 @@ import gc
 # ==========================================
 st.set_page_config(page_title="슈팅스타 통합관리", page_icon="🌱", layout="wide")
 
+def get_secret_safe(key: str, default: str = "") -> str:
+    try:
+        if key in st.secrets:
+            val = st.secrets[key]
+            return str(val).strip() if val is not None else default
+    except Exception:
+        pass
+    return default
+
 YEAR_CONFIG = {
     "2026": {
         "label": "2026년",
-        "sheet_id": st.secrets.get("SHEET_ID_2026", "1UfoeHFWPoJ3bnkjLJyIwEIURyeKa82i7SrMXK35tq3Q"),
+        "sheet_id": get_secret_safe("SHEET_ID_2026", "1UfoeHFWPoJ3bnkjLJyIwEIURyeKa82i7SrMXK35tq3Q"),
         "start_date": datetime.date(2026, 1, 4),
     },
     "2027": {
         "label": "2027년",
-        "sheet_id": st.secrets.get("SHEET_ID_2027", "1F9AGqp9vc6HDl9F-4X-sInmL0_shZWsn9NDpaAFecNw"),
+        "sheet_id": get_secret_safe("SHEET_ID_2027", "1F9AGqp9vc6HDl9F-4X-sInmL0_shZWsn9NDpaAFecNw"),
         "start_date": datetime.date(2027, 1, 3),
     },
 }
@@ -40,10 +50,13 @@ ROSTER_2027_HEADERS = [
     "비고1", "비고2"
 ]
 
+# 50대 시인성 향상을 위한 1.3배 기본 크기 (16px * 1.3 = 20.8px)
+DEFAULT_FONT_PX = 20.8
+
 if "selected_year" not in st.session_state:
     st.session_state["selected_year"] = "2027"
 if "base_font_size" not in st.session_state:
-    st.session_state["base_font_size"] = 16
+    st.session_state["base_font_size"] = DEFAULT_FONT_PX
 if "authenticated" not in st.session_state:
     st.session_state["authenticated"] = False
 if "chongmu_auth" not in st.session_state:
@@ -94,6 +107,7 @@ def render_year_switcher(prefix: str = ""):
 current_year = st.session_state["selected_year"]
 ACTIVE_SHEET_ID = YEAR_CONFIG[current_year]["sheet_id"]
 start_date = YEAR_CONFIG[current_year]["start_date"]
+font_px = float(st.session_state["base_font_size"])
 
 st.markdown('<div id="top-anchor"></div><a href="#top-anchor" class="fab-button">⬆ 맨 위로</a>', unsafe_allow_html=True)
 
@@ -108,25 +122,37 @@ st.html(
         parentDoc.head.appendChild(metaViewport);
     }
     metaViewport.content = 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes';
-    window.history.pushState(null, "", window.location.href);
-    window.onpopstate = function() { window.history.pushState(null, "", window.location.href); };
     </script>
     """
 )
 
+# ✅ 1.3배 크기 적용, 심플한 카드, 빈 공간 축소, 이름 옆 연필 없음, 화면 크기별 2열 강제 분할 제거
 st.markdown(f"""
     <style>
-    html {{ font-size: {st.session_state["base_font_size"]}px !important; scroll-behavior: smooth; }}
-    button, input, select, textarea, div[data-testid="stToggle"] {{ touch-action: manipulation !important; font-size: 16px !important; }}
-    input[type="text"], input[type="password"], input[type="number"], textarea, div[data-baseweb="select"] {{ min-height: 44px !important; border-radius: 8px !important; font-size: 16px !important; }}
+    html {{ font-size: {font_px:.1f}px !important; scroll-behavior: smooth; }}
+    body, p, div, span, label, li {{ font-size: 1rem; }}
+    button, input, select, textarea, div[data-testid="stToggle"] {{
+        touch-action: manipulation !important;
+        font-size: 1rem !important;
+    }}
+    input[type="text"], input[type="password"], input[type="number"], textarea, div[data-baseweb="select"] {{
+        min-height: 52px !important;
+        border-radius: 10px !important;
+        font-size: 1rem !important;
+    }}
+    button {{
+        min-height: 48px !important;
+        border-radius: 10px !important;
+        font-weight: 700 !important;
+    }}
 
     .year-banner {{
-        background: linear-gradient(90deg, #eef6ff 0%, #f8fbff 100%);
+        background-color: #f4f8ff;
         border: 1px solid #cfe2ff;
         border-left: 6px solid #0366d6;
         border-radius: 10px;
         padding: 10px 14px;
-        margin-bottom: 14px;
+        margin-bottom: 12px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -135,42 +161,41 @@ st.markdown(f"""
     }}
     .class-header {{
         background-color: #f1f8ff;
-        padding: 9px 14px;
+        padding: 10px 14px;
         border-radius: 8px;
         color: #0366d6;
         font-weight: 800;
         font-size: 1.15rem;
-        margin-top: 14px;
+        margin-top: 12px;
         margin-bottom: 8px;
         border-left: 5px solid #0366d6;
     }}
     .fab-button {{
         position: fixed;
-        bottom: 22px;
-        right: 22px;
-        left: auto;
-        background-color: rgba(3, 102, 214, 0.92);
+        bottom: 20px;
+        right: 20px;
+        background-color: rgba(3, 102, 214, 0.94);
         color: white !important;
         padding: 12px 18px;
-        border-radius: 28px;
+        border-radius: 26px;
         text-decoration: none;
         font-weight: 800;
-        font-size: 1rem;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        font-size: 0.95rem;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.22);
         z-index: 999999;
     }}
 
+    /* 심플 카드: 여백 축소 + 1.3배 크기 사진/이름 */
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card) {{
         position: relative !important;
-        padding: 6px 8px !important;
+        padding: 8px 10px !important;
         border-radius: 12px !important;
         margin-bottom: 6px !important;
-        box-shadow: 0 2px 5px rgba(0,0,0,0.04) !important;
-        border: 1px solid #e2e8f0 !important;
+        border: 1px solid #dce4ec !important;
         background-color: #ffffff !important;
     }}
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card):hover {{
-        background-color: #f8fbff !important;
+        background-color: #f7fbff !important;
         border-color: #0366d6 !important;
     }}
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card) div[data-testid="stButton"] {{
@@ -185,29 +210,57 @@ st.markdown(f"""
         cursor: pointer !important;
     }}
 
+    .simple-avatar {{
+        width: 60px;
+        height: 60px;
+        border-radius: 50%;
+        object-fit: cover;
+        display: block;
+        margin: 0 auto;
+    }}
+    .simple-avatar-icon {{
+        width: 60px;
+        height: 60px;
+        border-radius: 50%;
+        background-color: #eef6ff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        margin: 0 auto;
+    }}
+    .simple-name-box {{
+        font-size: 1.15rem;
+        line-height: 1.25;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-height: 60px;
+    }}
+
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] {{
         padding: 0 !important;
         margin: 0 !important;
-        min-height: 48px !important;
+        min-height: 60px !important;
         display: flex;
         align-items: center;
     }}
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] label p {{
-        font-size: 1.05rem !important;
+        font-size: 1.15rem !important;
         font-weight: 800 !important;
         color: #111 !important;
-        margin-left: 4px !important;
     }}
 
     .media-grid {{
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
         gap: 10px;
         width: 100%;
     }}
     .media-thumb {{
         width: 100%;
-        max-height: 220px;
+        max-height: 240px;
         object-fit: contain;
         border-radius: 8px;
         background: #f8fafc;
@@ -223,43 +276,13 @@ st.markdown(f"""
     }}
     .video-box iframe, .video-box video {{
         width: 100%;
-        height: 200px;
+        height: 230px;
         max-height: 55vh;
         object-fit: contain;
         border: none;
         display: block;
     }}
 
-    @media (max-width: 768px) {{
-        div[data-testid="stHorizontalBlock"]:has(.student-card) {{
-            flex-direction: row !important;
-            flex-wrap: wrap !important;
-            gap: 6px !important;
-        }}
-        div[data-testid="stHorizontalBlock"]:has(.student-card) > div[data-testid="column"] {{
-            width: 48% !important;
-            min-width: 48% !important;
-            flex: 0 0 48% !important;
-        }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card) img,
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card) div[style*="border-radius:50%"] {{
-            width: 38px !important;
-            height: 38px !important;
-            font-size: 18px !important;
-        }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] label > div:first-child {{
-            transform: scale(1.25) !important;
-            margin-right: 6px !important;
-        }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] label p {{
-            font-size: 0.95rem !important;
-            white-space: normal !important;
-            line-height: 1.15;
-        }}
-        .video-box iframe, .video-box video {{
-            height: 200px;
-        }}
-    }}
     .student-card, .attendance-card {{ display: none; }}
     </style>
 """, unsafe_allow_html=True)
@@ -277,16 +300,16 @@ if not st.session_state["authenticated"]:
             st.markdown("<p style='text-align: center; color: gray; margin-top: 12px;'>관리자 비밀번호를 입력해주세요.</p>", unsafe_allow_html=True)
             pwd = st.text_input("비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
             if st.button("🚀 접속하기", use_container_width=True, type="primary"):
-                if "admin_password" in st.secrets and pwd == st.secrets["admin_password"]:
+                admin_pw = get_secret_safe("admin_password", "")
+                if admin_pw and pwd == admin_pw:
                     st.session_state["authenticated"] = True
                     st.rerun()
                 else:
                     st.error("❌ 비밀번호가 일치하지 않습니다.")
     st.stop()
 
-if "GOOGLE_PROXY_URL" in st.secrets:
-    GOOGLE_PROXY_URL = st.secrets["GOOGLE_PROXY_URL"]
-else:
+GOOGLE_PROXY_URL = get_secret_safe("GOOGLE_PROXY_URL", "")
+if not GOOGLE_PROXY_URL:
     st.error("Secrets에 GOOGLE_PROXY_URL 설정이 필요합니다.")
     st.stop()
 
@@ -356,11 +379,6 @@ def parse_date_safe(date_str):
         return datetime.date.today()
 
 def normalize_role_label(row) -> str:
-    """
-    '구분' 칸과 '학년(담임)'을 기준으로 역할을 정확히 판별합니다.
-    부모/가족 호칭이 적힌 비고1/비고2(예: '홍 목사님 딸', '김재언 선생님 딸') 때문에
-    학생이 목사님/선생님으로 오분류되지 않도록 합니다.
-    """
     g = get_gubun_value(row)
     c = safe_str(row.get("학년(담임)", row.get("반", "")))
 
@@ -484,7 +502,7 @@ def upload_photo(file, name):
         st.toast(f"⏳ '{file.name}' 업로드 준비 중...", icon="☁️")
         raw_bytes = file.getvalue()
         if not raw_bytes:
-            st.error(f"❌ '{file.name}' 파일이 비어 있습니다. 갤러리에서 다시 선택해주세요.")
+            st.error(f"❌ '{file.name}' 파일이 비어 있습니다. 다시 선택해주세요.")
             return ""
 
         orig_ext = "." + file.name.split(".")[-1].strip().lower() if "." in file.name else ".jpg"
@@ -539,7 +557,8 @@ def upload_photo(file, name):
         del b64
         b64 = None
 
-        auth_header = {"Authorization": f"Bearer {st.secrets['PROXY_AUTH_KEY']}"} if "PROXY_AUTH_KEY" in st.secrets else {}
+        proxy_key = get_secret_safe("PROXY_AUTH_KEY", "")
+        auth_header = {"Authorization": f"Bearer {proxy_key}"} if proxy_key else {}
         res_url = ""
         last_err = ""
 
@@ -741,15 +760,15 @@ menu_options = [
 with st.sidebar:
     st.markdown(f"### 🌱 {current_year} 슈팅스타")
     render_year_switcher("side")
-    st.caption(f"시트: `{ACTIVE_SHEET_ID[:10]}...` | 동기화: `{st.session_state['last_sync_time']}`")
+    st.caption(f"동기화: `{st.session_state['last_sync_time']}` | 배율: `{font_px / 16:.1f}x`")
     col_s1, col_s2, col_s3 = st.columns([2, 1, 1], gap="small")
     if col_s1.button("🔄 동기화", help="구글 시트 수정사항 즉시 반영", use_container_width=True):
         force_refresh_data()
     if col_s2.button("-", help="글자 작게", use_container_width=True):
-        st.session_state["base_font_size"] = max(11, st.session_state["base_font_size"] - 1)
+        st.session_state["base_font_size"] = max(14.0, round(float(st.session_state["base_font_size"]) - 1.5, 1))
         st.rerun()
     if col_s3.button("+", help="글자 크게", use_container_width=True):
-        st.session_state["base_font_size"] = min(24, st.session_state["base_font_size"] + 1)
+        st.session_state["base_font_size"] = min(30.0, round(float(st.session_state["base_font_size"]) + 1.5, 1))
         st.rerun()
     st.divider()
 
@@ -763,7 +782,6 @@ if df is None or df.empty:
     st.warning(f"⚠️ **{current_year}년** `교적부` 데이터가 비어 있거나 시트 공유 권한을 확인해야 합니다.")
     st.info(
         f"• 시트 주소: https://docs.google.com/spreadsheets/d/{ACTIVE_SHEET_ID}/edit\n"
-        f"• 컬럼 순서: `{' / '.join(ROSTER_2027_HEADERS)}`\n"
         f"• 시트 우측 상단 **[공유]**에서 서비스 계정 이메일을 **편집자**로 추가한 뒤 **[🔄 동기화]**를 눌러주세요."
     )
     if st.button("🔄 지금 다시 불러오기", type="primary"):
@@ -771,6 +789,10 @@ if df is None or df.empty:
     st.stop()
 
 class_col = "학년(담임)" if "학년(담임)" in df.columns else ("반" if "반" in df.columns else "")
+if not class_col:
+    df["학년(담임)"] = "미배정"
+    class_col = "학년(담임)"
+
 status_col = "구분" if "구분" in df.columns else ("학교상태" if "학교상태" in df.columns else "상태")
 req_cols = [
     "학생ID", "학년(담임)", "이름", "생년월일", "구분",
@@ -911,8 +933,8 @@ def edit_student_dialog(target_dict):
         def_idx = sel_c_opts.index(cur_c) if cur_c in sel_c_opts else len(sel_c_opts) - 1
 
         cur_gubun = get_gubun_value(target_dict)
-        gubun_choices = GUBUN_OPTIONS + (["✏️ 직접 입력"] if cur_gubun not in GUBUN_OPTIONS else ["✏️ 직접 입력"])
-        g_idx = gubun_choices.index(cur_gubun) if cur_gubun in GUBUN_OPTIONS else 0
+        gubun_choices = GUBUN_OPTIONS + ["✏️ 직접 입력"]
+        g_idx = gubun_choices.index(cur_gubun) if cur_gubun in GUBUN_OPTIONS else len(gubun_choices) - 1
 
         with st.form("modal_edit_form"):
             e_name = st.text_input("이름", value=safe_str(target_dict.get("이름", "")))
@@ -920,7 +942,7 @@ def edit_student_dialog(target_dict):
             custom_c = st.text_input("학년(담임) 직접 입력", value=cur_c if chosen_c == "✏️ 직접 입력" else "")
             e_class = custom_c.strip() if chosen_c == "✏️ 직접 입력" else chosen_c
 
-            chosen_g = st.selectbox("구분 (학생/목사님/전도사님/선생님/비활성 등)", gubun_choices, index=g_idx)
+            chosen_g = st.selectbox("구분", gubun_choices, index=g_idx)
             custom_g = st.text_input("구분 직접 입력", value=cur_gubun if chosen_g == "✏️ 직접 입력" else "")
             e_gubun = custom_g.strip() if chosen_g == "✏️ 직접 입력" else chosen_g
 
@@ -995,8 +1017,8 @@ def edit_student_dialog(target_dict):
 st.markdown(
     f"""
     <div class="year-banner">
-        <div><strong>📌 현재 접속: {current_year}년 슈팅스타 유년부</strong> <span style="color:#555; font-size:0.9rem;">(기준일: {start_date})</span></div>
-        <div style="font-size:0.85rem; color:#0366d6;">사이드바에서 연도 버튼으로 전환 가능</div>
+        <div><strong>📌 {current_year}년 슈팅스타 유년부</strong> <span style="color:#555;">(기준일: {start_date})</span></div>
+        <div style="color:#0366d6; font-weight:700;">사이드바에서 연도 전환 가능</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -1005,7 +1027,7 @@ st.markdown(
 if st.session_state["current_menu"] == "🏫 반":
     st.markdown(
         f"""
-        <div style="font-size: 1rem; color: #333; background-color: #f8f9fa; padding: 12px 14px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;">
+        <div style="color:#222; background-color:#f8f9fa; padding:12px 14px; border-radius:10px; border:1px solid #dce4ec; margin-bottom:12px; display:flex; flex-wrap:wrap; gap:10px; justify-content:center;">
             <strong style="color:#0366d6;">📊 {current_year} 현황</strong>
             <span>학생: <b>{st_count + new_count}</b>명 (새친구 {new_count})</span> |
             <span>선생님·교역자: <b>{tc_count + ps_count}</b>명</span> |
@@ -1021,7 +1043,7 @@ if st.session_state["current_menu"] == "🏫 반":
     col_h2.button("✅ 출석체크", type="primary", use_container_width=True, on_click=switch_menu_callback, args=("✅ 출석",))
 
     fc1, fc2, fc3 = st.columns([2, 1.5, 1.5], gap="small")
-    search_query = fc1.text_input("🔍 이름/비고1/비고2 검색", placeholder="이름, 학교, 비고1, 특이사항 검색")
+    search_query = fc1.text_input("🔍 이름/비고 검색", placeholder="이름, 학교, 비고1, 특이사항 검색")
     class_filter_opts = ["전체반"] + sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
     sel_class_view = fc2.selectbox("반 선택", class_filter_opts)
     show_inactive_class = fc3.toggle("비활성 인원 표시", value=True)
@@ -1055,8 +1077,6 @@ if st.session_state["current_menu"] == "🏫 반":
                     time.sleep(0.8)
                     force_refresh_data()
 
-    st.caption("구분 안내: 👤 학생 · 🌱 새친구 · 🧑‍🏫 선생님 · ✝️ 목사님/전도사님 · 📝 특이사항(비고2) 보유 · 🚫 비활성")
-
     all_classes = sorted([c for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
     if sel_class_view != "전체반":
         all_classes = [sel_class_view]
@@ -1089,7 +1109,7 @@ if st.session_state["current_menu"] == "🏫 반":
         active_in_group = len(group[~group["is_inactive"]])
 
         with st.container(border=True):
-            st.markdown(f"<h4 style='color:#0366d6; border-bottom:1px solid #eee; margin-bottom:12px; padding-bottom:4px;'>{c_name} (활성 {active_in_group}명)</h4>", unsafe_allow_html=True)
+            st.markdown(f"<h4 style='color:#0366d6; border-bottom:1px solid #eee; margin-bottom:10px; padding-bottom:4px;'>{c_name} (활성 {active_in_group}명)</h4>", unsafe_allow_html=True)
 
             students_list = list(group.iterrows())
             for i in range(0, len(students_list), 4):
@@ -1100,27 +1120,25 @@ if st.session_state["current_menu"] == "🏫 반":
                         inact_flag = r["is_inactive"]
                         g_txt = get_gubun_value(r)
                         r_label = r["role_label"]
-                        has_note2 = bool(get_memo2(r))
                         icon = "🚫" if inact_flag else ("✝️" if r["role"] == "pastor" else "🧑‍🏫" if r["role"] == "teacher" else "🌱" if r["is_new_friend"] else "👤")
                         p_url = normalize_media_url(r.get("사진", ""))
 
-                        name_html = f"<del style='color:#888;'>{r['이름']}</del>" if inact_flag else f"<b>{r['이름']}</b>"
-                        note2_badge = " 📝" if has_note2 else ""
-                        sub_html = f"<span style='font-size:0.75rem; color:#c62828;'>({g_txt})</span>" if inact_flag else (
-                            f"<span style='font-size:0.75rem; color:#0366d6;'>({r_label})</span>" if r_label != "학생" else ""
+                        name_html = f"<del style='color:#888; font-weight:700;'>{r['이름']}</del>" if inact_flag else f"<b style='font-size:1.15rem;'>{r['이름']}</b>"
+                        sub_html = f"<span style='font-size:0.85rem; color:#c62828;'>({g_txt})</span>" if inact_flag else (
+                            f"<span style='font-size:0.85rem; color:#0366d6;'>({r_label})</span>" if r_label != "학생" else ""
                         )
 
                         with cols[j]:
                             with st.container(border=True):
                                 st.markdown('<div class="student-card"></div>', unsafe_allow_html=True)
-                                c_img, c_info = st.columns([1.5, 4.5], gap="small")
+                                c_img, c_info = st.columns([1.6, 4.4], gap="small")
                                 with c_img:
                                     if p_url.startswith("http"):
-                                        st.markdown(f'<img src="{p_url}" loading="lazy" style="width:44px; height:44px; border-radius:50%; object-fit:cover; display:block; margin:auto;">', unsafe_allow_html=True)
+                                        st.markdown(f'<img src="{p_url}" loading="lazy" class="simple-avatar">', unsafe_allow_html=True)
                                     else:
-                                        st.markdown(f'<div style="width:44px; height:44px; border-radius:50%; background-color:#f1f8ff; display:flex; align-items:center; justify-content:center; font-size:20px; margin:auto;">{icon}</div>', unsafe_allow_html=True)
+                                        st.markdown(f'<div class="simple-avatar-icon">{icon}</div>', unsafe_allow_html=True)
                                 with c_info:
-                                    st.markdown(f"<div style='line-height:1.25; margin-top:2px;'>{name_html}{note2_badge} {sub_html}</div>", unsafe_allow_html=True)
+                                    st.markdown(f"<div class='simple-name-box'>{name_html}{sub_html}</div>", unsafe_allow_html=True)
 
                                 if st.button("상세", key=f"btn_link_{current_year}_{r['sheet_row']}", help="상세/수정"):
                                     edit_student_dialog(r.to_dict())
@@ -1219,16 +1237,15 @@ elif st.session_state["current_menu"] == "✅ 출석":
                             with cols[j]:
                                 with st.container(border=True):
                                     st.markdown('<div class="student-card attendance-card"></div>', unsafe_allow_html=True)
-                                    c_img, c_tgl = st.columns([1.5, 4.5], gap="small")
+                                    c_img, c_tgl = st.columns([1.6, 4.4], gap="small")
                                     with c_img:
                                         if p_url.startswith("http"):
-                                            st.markdown(f'<img src="{p_url}" loading="lazy" style="width:42px; height:42px; border-radius:50%; object-fit:cover; display:block; margin:auto;">', unsafe_allow_html=True)
+                                            st.markdown(f'<img src="{p_url}" loading="lazy" class="simple-avatar">', unsafe_allow_html=True)
                                         else:
-                                            st.markdown(f'<div style="width:42px; height:42px; border-radius:50%; background-color:#f1f8ff; display:flex; align-items:center; justify-content:center; font-size:19px; margin:auto;">{icon}</div>', unsafe_allow_html=True)
+                                            st.markdown(f'<div class="simple-avatar-icon">{icon}</div>', unsafe_allow_html=True)
                                     with c_tgl:
                                         is_on = str(row.get(sel_w, "")).strip() == "1"
-                                        lbl = f"{row['이름']} {'🌱' if row['is_new_friend'] else ''}"
-                                        new_att[str(row["sheet_row"])] = st.toggle(lbl, value=is_on, key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}")
+                                        new_att[str(row["sheet_row"])] = st.toggle(row["이름"], value=is_on, key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}")
 
         if st.form_submit_button("💾 출석 저장 및 통계 반영", type="primary", use_container_width=True):
             with st.spinner("저장 중..."):
@@ -1297,8 +1314,8 @@ elif st.session_state["current_menu"] == "✅ 출석":
                 match_stat = df_stat[df_stat["주차"] == sel_w] if not df_stat.empty and "주차" in df_stat.columns else pd.DataFrame()
                 if not match_stat.empty:
                     row_idx = int(match_stat.iloc[0]["sheet_row"])
-                    end_col = chr(65 + len(stat_headers) - 1) if len(stat_headers) <= 26 else "Z"
-                    ws_stat.update(f"A{row_idx}:{end_col}{row_idx}", [new_row])
+                    end_a1 = rowcol_to_a1(row_idx, len(stat_headers))
+                    ws_stat.update(f"A{row_idx}:{end_a1}", [new_row])
                 else:
                     ws_stat.append_row(new_row)
                 st.success("✅ 저장 완료!")
@@ -1321,9 +1338,11 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
             with st.spinner("연결된 사진 URL을 구글 시트에 저장 중..."):
                 actual_h = [str(h).strip() for h in ws.row_values(1)]
                 if "사진" not in actual_h:
-                    ws.add_cols(3)
-                    actual_h = [str(h).strip() for h in ws.row_values(1)]
-                    ws.update_cell(1, len(actual_h) + 1, "사진")
+                    try:
+                        ws.update_cell(1, len(actual_h) + 1, "사진")
+                    except Exception:
+                        ws.add_cols(5)
+                        ws.update_cell(1, len(actual_h) + 1, "사진")
                     actual_h.append("사진")
                 p_col_idx = actual_h.index("사진") + 1
                 cells_p = [
@@ -1346,7 +1365,8 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
             n_class_custom = col1.text_input("학년(담임) 직접 입력", placeholder="예: 1-1 (담임명)")
             n_class = n_class_custom.strip() if n_class_sel == "✏️ 직접 입력" else n_class_sel
 
-            n_gubun_sel = col2.selectbox("구분 (학생/목사님/전도사님/선생님 등)", GUBUN_OPTIONS + ["✏️ 직접 입력"], index=1)
+            gubun_choices_add = GUBUN_OPTIONS + ["✏️ 직접 입력"]
+            n_gubun_sel = col2.selectbox("구분 (학생/목사님/전도사님/선생님 등)", gubun_choices_add, index=1)
             n_gubun_custom = col2.text_input("구분 직접 입력", placeholder="예: 학생, 목사님, 전도사님, 선생님")
             n_gubun = n_gubun_custom.strip() if n_gubun_sel == "✏️ 직접 입력" else n_gubun_sel
 
@@ -1418,9 +1438,9 @@ elif st.session_state["current_menu"] == "🎂 생일":
                             else:
                                 n_disp = f"<span>🎈 <b>{p['name']}</b></span>"
                             c_only = safe_str(p["class"]).split("(")[0].strip()
-                            st.markdown(f"<div style='display:flex; justify-content:space-between; margin-bottom:5px;'>{n_disp} <span style='font-size:0.8rem; color:gray;'>({c_only})</span><strong style='color:#e65100;'>{p['day']}일</strong></div>", unsafe_allow_html=True)
+                            st.markdown(f"<div style='display:flex; justify-content:space-between; margin-bottom:5px;'>{n_disp} <span style='font-size:0.85rem; color:gray;'>({c_only})</span><strong style='color:#e65100;'>{p['day']}일</strong></div>", unsafe_allow_html=True)
                     else:
-                        st.markdown("<div style='text-align:center; color:#ccc; font-size:0.9rem; padding: 10px 0;'>생일자가 없습니다</div>", unsafe_allow_html=True)
+                        st.markdown("<div style='text-align:center; color:#ccc; padding: 10px 0;'>생일자가 없습니다</div>", unsafe_allow_html=True)
 
 elif st.session_state["current_menu"] == "🙏 기도순서":
     st.subheader(f"🙏 {current_year}년 예배 기도순서")
@@ -1441,7 +1461,7 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
                         st.divider()
                         for _, r_p in df_p_calc[df_p_calc["월그룹"] == m_val].iterrows():
                             d_text = f"{r_p['날짜_dt'].day}일" if pd.notnull(r_p["날짜_dt"]) else safe_str(r_p.get("날짜", ""))
-                            st.markdown(f"**{d_text}** : {r_p['이름']} <span style='font-size:0.8rem; color:gray;'>({r_p['반']})</span>", unsafe_allow_html=True)
+                            st.markdown(f"**{d_text}** : {r_p['이름']} <span style='font-size:0.85rem; color:gray;'>({r_p['반']})</span>", unsafe_allow_html=True)
     else:
         st.info("등록된 기도순서 일정이 없습니다.")
 
@@ -1755,7 +1775,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리":
         st.warning("🔒 총무 권한이 필요한 메뉴입니다.")
         cpwd = st.text_input("총무 전용 비밀번호", type="password", key="pwd_receipt")
         if st.button("인증", key="btn_auth_receipt"):
-            if cpwd == st.secrets.get("chongmu_password", "admin1234"):
+            if cpwd == get_secret_safe("chongmu_password", "admin1234"):
                 st.session_state["chongmu_auth"] = True
                 st.rerun()
             else:
@@ -1851,7 +1871,7 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
         st.warning("🔒 총무 권한이 필요한 메뉴입니다.")
         cpwd_dues = st.text_input("총무 전용 비밀번호", type="password", key="pwd_dues")
         if st.button("인증", key="btn_auth_dues"):
-            if cpwd_dues == st.secrets.get("chongmu_password", "admin1234"):
+            if cpwd_dues == get_secret_safe("chongmu_password", "admin1234"):
                 st.session_state["chongmu_auth"] = True
                 st.rerun()
             else:
