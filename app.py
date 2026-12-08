@@ -50,7 +50,6 @@ ROSTER_2027_HEADERS = [
     "비고1", "비고2"
 ]
 
-# 50대 시인성 향상을 위한 1.3배 기본 크기 (16px * 1.3 = 20.8px)
 DEFAULT_FONT_PX = 20.8
 
 if "selected_year" not in st.session_state:
@@ -65,6 +64,8 @@ if "current_menu" not in st.session_state:
     st.session_state["current_menu"] = "🏫 반"
 if "last_sync_time" not in st.session_state:
     st.session_state["last_sync_time"] = datetime.datetime.now().strftime("%H:%M:%S")
+if "att_focus_class" not in st.session_state:
+    st.session_state["att_focus_class"] = "전체보기"
 
 for k, default_v in [
     ("m_sub", "👀 전체보기"),
@@ -126,7 +127,6 @@ st.html(
     """
 )
 
-# ✅ 1.3배 크기 적용, 심플한 카드, 빈 공간 축소, 이름 옆 연필 없음, 화면 크기별 2열 강제 분할 제거
 st.markdown(f"""
     <style>
     html {{ font-size: {font_px:.1f}px !important; scroll-behavior: smooth; }}
@@ -136,12 +136,12 @@ st.markdown(f"""
         font-size: 1rem !important;
     }}
     input[type="text"], input[type="password"], input[type="number"], textarea, div[data-baseweb="select"] {{
-        min-height: 52px !important;
+        min-height: 50px !important;
         border-radius: 10px !important;
         font-size: 1rem !important;
     }}
     button {{
-        min-height: 48px !important;
+        min-height: 44px !important;
         border-radius: 10px !important;
         font-weight: 700 !important;
     }}
@@ -185,69 +185,92 @@ st.markdown(f"""
         z-index: 999999;
     }}
 
-    /* 심플 카드: 여백 축소 + 1.3배 크기 사진/이름 */
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card) {{
-        position: relative !important;
+    /* 빈 공간을 줄인 컴팩트 가로형 카드 */
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) {{
         padding: 8px 10px !important;
         border-radius: 12px !important;
         margin-bottom: 6px !important;
         border: 1px solid #dce4ec !important;
         background-color: #ffffff !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card):hover {{
-        background-color: #f7fbff !important;
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):hover {{
+        background-color: #f8fbff !important;
         border-color: #0366d6 !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card) div[data-testid="stButton"] {{
-        position: absolute !important;
-        inset: 0 !important;
-        opacity: 0 !important;
-        z-index: 10 !important;
-    }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.student-card) div[data-testid="stButton"] button {{
-        width: 100% !important;
-        height: 100% !important;
-        cursor: pointer !important;
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) button {{
+        min-height: 36px !important;
+        padding: 2px 8px !important;
+        font-size: 0.85rem !important;
     }}
 
+    .member-photo-col {{
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+    }}
     .simple-avatar {{
-        width: 60px;
-        height: 60px;
+        width: 58px;
+        height: 58px;
         border-radius: 50%;
         object-fit: cover;
         display: block;
-        margin: 0 auto;
     }}
     .simple-avatar-icon {{
-        width: 60px;
-        height: 60px;
+        width: 58px;
+        height: 58px;
         border-radius: 50%;
         background-color: #eef6ff;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 28px;
-        margin: 0 auto;
+        font-size: 26px;
     }}
-    .simple-name-box {{
+    .photo-under-badge {{
+        font-size: 0.78rem;
+        font-weight: 800;
+        color: #b91c1c;
+        background-color: #fee2e2;
+        border: 1px solid #fca5a5;
+        border-radius: 6px;
+        padding: 1px 6px;
+        text-align: center;
+        line-height: 1.2;
+        max-width: 100%;
+        word-break: keep-all;
+    }}
+    .member-row-mid {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 58px;
+        flex-wrap: wrap;
+    }}
+    .member-name-wrap {{
         font-size: 1.15rem;
         line-height: 1.25;
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
         gap: 6px;
-        min-height: 60px;
+        flex-wrap: wrap;
+    }}
+    .member-inline-menu {{
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
     }}
 
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] {{
         padding: 0 !important;
         margin: 0 !important;
-        min-height: 60px !important;
+        min-height: 58px !important;
         display: flex;
         align-items: center;
     }}
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] label p {{
-        font-size: 1.15rem !important;
+        font-size: 1.12rem !important;
         font-weight: 800 !important;
         color: #111 !important;
     }}
@@ -276,14 +299,14 @@ st.markdown(f"""
     }}
     .video-box iframe, .video-box video {{
         width: 100%;
-        height: 230px;
+        height: 200px;
         max-height: 55vh;
         object-fit: contain;
         border: none;
         display: block;
     }}
 
-    .student-card, .attendance-card {{ display: none; }}
+    .compact-member-card, .attendance-card {{ display: none; }}
     </style>
 """, unsafe_allow_html=True)
 
@@ -314,11 +337,13 @@ if not GOOGLE_PROXY_URL:
     st.stop()
 
 # ==========================================
-# 3. 공통 유틸리티 및 구분/비고/사진 헬퍼 함수
+# 3. 공통 유틸리티 및 구분/비활성/카메라 업로드 함수
 # ==========================================
-def switch_menu_callback(menu_name):
+def switch_menu_callback(menu_name, class_filter=None):
     st.session_state["current_menu"] = menu_name
     st.session_state["menu_radio"] = menu_name
+    if class_filter is not None:
+        st.session_state["att_focus_class"] = class_filter
 
 def safe_str(val):
     if pd.isna(val) or str(val).strip() in ["None", "nan", "NaT", ""]:
@@ -391,7 +416,7 @@ def normalize_role_label(row) -> str:
     if g in ["선생님", "교사"]:
         return "선생님" if g == "선생님" else "교사"
 
-    if g in ["학생", "새친구", "일반"] or g in INACTIVE_STATUS_ALL:
+    if g in ["학생", "새친구", "일반"] or is_inactive_row(row):
         if any(k in c for k in ["목사님", "목사"]):
             return "목사님"
         if any(k in c for k in ["전도사님", "전도사"]):
@@ -405,7 +430,27 @@ def normalize_role_label(row) -> str:
     return g
 
 def is_inactive_row(row) -> bool:
-    return get_gubun_value(row) in INACTIVE_STATUS_ALL
+    g = get_gubun_value(row)
+    if g in INACTIVE_STATUS_ALL:
+        return True
+    if g.startswith("비활성"):
+        return True
+    return False
+
+def get_inactive_display_text(row) -> str:
+    """사진 밑에 표시할 비활성 사유/직접입력 내용"""
+    g = get_gubun_value(row)
+    if not is_inactive_row(row):
+        return ""
+    if g.startswith("비활성"):
+        extra = re.sub(r"^비활성\s*[:\-/]?\s*", "", g).strip()
+        if extra:
+            return extra
+    if g in ["비활성", "타교회"]:
+        m2 = get_memo2(row)
+        m1 = get_memo1(row)
+        return m2 or m1 or g
+    return g
 
 def is_new_friend_row(row) -> bool:
     g = get_gubun_value(row)
@@ -490,6 +535,18 @@ def clean_person_name_for_match(name: str) -> str:
     n = re.sub(r"\([^)]*\)", "", safe_str(name))
     return re.sub(r"\s+", "", n)
 
+def photo_picker_with_camera(label_upload: str, label_camera: str, key_prefix: str):
+    """파일/갤러리 선택과 핸드폰 카메라 촬영 중 하나를 바로 선택해 쓸 수 있게 제공"""
+    mode = st.radio(
+        f"{label_upload} 방식",
+        ["📁 파일/갤러리", "📷 카메라 촬영"],
+        horizontal=True,
+        key=f"{key_prefix}_mode",
+    )
+    if mode == "📷 카메라 촬영":
+        return st.camera_input(label_camera, key=f"{key_prefix}_cam")
+    return st.file_uploader(label_upload, type=["png", "jpg", "jpeg", "webp"], key=f"{key_prefix}_up")
+
 def upload_photo(file, name):
     if not file:
         return ""
@@ -499,21 +556,22 @@ def upload_photo(file, name):
     b64 = None
     payload = None
     try:
-        st.toast(f"⏳ '{file.name}' 업로드 준비 중...", icon="☁️")
+        orig_name = safe_str(getattr(file, "name", "")) or "camera_photo.jpg"
+        st.toast(f"⏳ '{orig_name}' 업로드 준비 중...", icon="☁️")
         raw_bytes = file.getvalue()
         if not raw_bytes:
-            st.error(f"❌ '{file.name}' 파일이 비어 있습니다. 다시 선택해주세요.")
+            st.error(f"❌ '{orig_name}' 파일이 비어 있습니다. 다시 촬영하거나 선택해주세요.")
             return ""
 
-        orig_ext = "." + file.name.split(".")[-1].strip().lower() if "." in file.name else ".jpg"
+        orig_ext = "." + orig_name.split(".")[-1].strip().lower() if "." in orig_name else ".jpg"
         clean_name = re.sub(r"[^a-zA-Z0-9ㄱ-ㅣ가-힣_-]", "", str(name).strip()) or "첨부파일"
         unique_id = str(uuid.uuid4())[:5]
         final_filename = f"{clean_name}_{int(time.time())}_{unique_id}{orig_ext}"
-        safe_mime_type = safe_str(file.type) or "image/jpeg"
+        safe_mime_type = safe_str(getattr(file, "type", "")) or "image/jpeg"
         file_data = raw_bytes
         del raw_bytes
 
-        if any(ext in orig_ext for ext in [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]):
+        if any(ext in orig_ext for ext in [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]) or safe_mime_type.startswith("image/"):
             try:
                 from PIL import Image, ImageOps
                 img = Image.open(io.BytesIO(file_data))
@@ -573,7 +631,7 @@ def upload_photo(file, name):
                         if url:
                             if safe_mime_type.startswith("video/") and "vid=1" not in url:
                                 url += "&vid=1" if "?" in url else "?vid=1"
-                            st.toast(f"✅ '{file.name}' 업로드 완료!", icon="🎉")
+                            st.toast(f"✅ '{orig_name}' 업로드 완료!", icon="🎉")
                             res_url = url
                             break
                         last_err = f"응답에 fileUrl이 없습니다 ({res.text[:80]})"
@@ -586,10 +644,10 @@ def upload_photo(file, name):
             time.sleep(1.2)
 
         if not res_url:
-            st.error(f"❌ '{file.name}' 업로드 실패: {last_err}")
+            st.error(f"❌ '{orig_name}' 업로드 실패: {last_err}")
         return res_url
     except Exception as e:
-        st.error(f"❌ '{file.name}' 처리 오류: {str(e)}")
+        st.error(f"❌ 업로드 처리 오류: {str(e)}")
         return ""
     finally:
         for obj in [img, buf, file_data, b64, payload]:
@@ -809,6 +867,7 @@ base_class_choices = sorted(
 df["role"] = df.apply(get_role, axis=1)
 df["role_label"] = df.apply(normalize_role_label, axis=1)
 df["is_inactive"] = df.apply(is_inactive_row, axis=1)
+df["inactive_text"] = df.apply(get_inactive_display_text, axis=1)
 df["is_new_friend"] = df.apply(is_new_friend_row, axis=1)
 df["combined_memo"] = df.apply(get_combined_memo, axis=1)
 
@@ -832,7 +891,7 @@ for cd in custom_dates_list:
 extended_weeks_list = weeks_list + sorted(custom_dates_list, reverse=True) + ["✏️ 직접 입력 (새 날짜)"]
 
 # ==========================================
-# 6. 다이얼로그 (주보 / 인원 상세·수정)
+# 6. 다이얼로그 (주보 / 인원 상세·비활성화·카메라 수정)
 # ==========================================
 @st.dialog("📖 주보 보기", width="large")
 def view_bulletin_dialog(w_str, d_str, row_data):
@@ -858,12 +917,13 @@ def view_bulletin_dialog(w_str, d_str, row_data):
 def manage_bulletin_dialog(w_str, d_str):
     st.markdown(f"<h4 style='color:#0366d6; text-align:center;'>{current_year}년 {w_str} ({d_str}) 주보 설정</h4>", unsafe_allow_html=True)
     existing_data = df_b[df_b["주차"] == w_str] if not df_b.empty and "주차" in df_b.columns else pd.DataFrame()
+    old_img1 = safe_str(existing_data.iloc[0].get("주보이미지1", "")) if not existing_data.empty else ""
+    old_img2 = safe_str(existing_data.iloc[0].get("주보이미지2", "")) if not existing_data.empty else ""
+
     with st.form(f"bulletin_form_{current_year}_{w_str}"):
         memo = st.text_input("📝 비고", value=safe_str(existing_data.iloc[0].get("비고", "")) if not existing_data.empty else "")
-        img1 = st.file_uploader("📷 주보 앞면 (1쪽)", type=["png", "jpg", "jpeg", "webp"])
-        img2 = st.file_uploader("📷 주보 뒷면 (2쪽)", type=["png", "jpg", "jpeg", "webp"])
-        old_img1 = safe_str(existing_data.iloc[0].get("주보이미지1", "")) if not existing_data.empty else ""
-        old_img2 = safe_str(existing_data.iloc[0].get("주보이미지2", "")) if not existing_data.empty else ""
+        img1 = photo_picker_with_camera("📷 주보 앞면 (1쪽)", "카메라로 주보 앞면 촬영", f"bul1_{current_year}_{w_str}")
+        img2 = photo_picker_with_camera("📷 주보 뒷면 (2쪽)", "카메라로 주보 뒷면 촬영", f"bul2_{current_year}_{w_str}")
 
         if st.form_submit_button("💾 주보 저장", type="primary", use_container_width=True):
             with st.spinner("저장 중..."):
@@ -906,10 +966,13 @@ def edit_student_dialog(target_dict):
     with tab_info:
         col_i, col_f = st.columns([1, 2], gap="small")
         clean_p_url = normalize_media_url(target_dict.get("사진", ""))
+        inact_txt = get_inactive_display_text(target_dict)
         if clean_p_url.startswith("http"):
             col_i.markdown(f'<img src="{clean_p_url}" class="media-thumb" style="width:100%;">', unsafe_allow_html=True)
         else:
             col_i.info("등록된 사진이 없습니다.")
+        if inact_txt:
+            col_i.error(f"비활성: {inact_txt}")
 
         c1, c2 = col_f.columns(2, gap="small")
         c1.markdown(f"**이름:** {safe_str(target_dict.get('이름', ''))}")
@@ -925,7 +988,7 @@ def edit_student_dialog(target_dict):
         st.markdown(f"**비고1:** {get_memo1(target_dict)}")
         st.markdown(f"**비고2 (특이사항):** {get_memo2(target_dict)}")
 
-        st.button("✅ 출석체크로 이동", use_container_width=True, on_click=switch_menu_callback, args=("✅ 출석",))
+        st.button("✅ 출석체크로 이동", use_container_width=True, on_click=switch_menu_callback, args=("✅ 출석", safe_str(target_dict.get(class_col, "")) or "전체보기"))
 
     with tab_edit:
         cur_c = safe_str(target_dict.get(class_col, ""))
@@ -933,8 +996,11 @@ def edit_student_dialog(target_dict):
         def_idx = sel_c_opts.index(cur_c) if cur_c in sel_c_opts else len(sel_c_opts) - 1
 
         cur_gubun = get_gubun_value(target_dict)
-        gubun_choices = GUBUN_OPTIONS + ["✏️ 직접 입력"]
-        g_idx = gubun_choices.index(cur_gubun) if cur_gubun in GUBUN_OPTIONS else len(gubun_choices) - 1
+        is_already_inact = is_inactive_row(target_dict)
+        cur_inact_reason = get_inactive_display_text(target_dict)
+
+        gubun_choices = ["학생", "새친구", "목사님", "전도사님", "선생님", "비활성화 (직접입력)"]
+        g_idx = 5 if is_already_inact else (gubun_choices.index(cur_gubun) if cur_gubun in gubun_choices else 0)
 
         with st.form("modal_edit_form"):
             e_name = st.text_input("이름", value=safe_str(target_dict.get("이름", "")))
@@ -942,21 +1008,27 @@ def edit_student_dialog(target_dict):
             custom_c = st.text_input("학년(담임) 직접 입력", value=cur_c if chosen_c == "✏️ 직접 입력" else "")
             e_class = custom_c.strip() if chosen_c == "✏️ 직접 입력" else chosen_c
 
-            chosen_g = st.selectbox("구분", gubun_choices, index=g_idx)
-            custom_g = st.text_input("구분 직접 입력", value=cur_gubun if chosen_g == "✏️ 직접 입력" else "")
-            e_gubun = custom_g.strip() if chosen_g == "✏️ 직접 입력" else chosen_g
+            chosen_g = st.selectbox("구분 / 비활성화", gubun_choices, index=g_idx)
+            inact_direct_input = st.text_input(
+                "비활성화 사유 직접 입력 (선택 시 사진 밑에 표시 & 비활성 처리)",
+                value=cur_inact_reason if is_already_inact else "",
+                placeholder="예: 이사, 졸업, 안나옴, 타교회 이동 등",
+            )
 
             bd_val = parse_date_safe(safe_str(target_dict.get("생년월일", "")))
             e_birth = st.date_input("생년월일", value=bd_val, min_value=datetime.date(1900, 1, 1)).strftime("%Y-%m-%d")
             e_reg = st.text_input("등록일 (YYYY-MM-DD)", value=safe_str(target_dict.get("등록일", "")))
-            e_change = st.text_input("변동일 (YYYY-MM-DD)", value=safe_str(target_dict.get("변동일", "")))
+            e_change = st.text_input(
+                "변동일 (YYYY-MM-DD)",
+                value=safe_str(target_dict.get("변동일", "")) or (datetime.date.today().strftime("%Y-%m-%d") if (chosen_g == "비활성화 (직접입력)" or inact_direct_input.strip()) else ""),
+            )
             e_school = st.text_input("학교", value=safe_str(target_dict.get("학교", "")))
             e_phone = st.text_input("연락처", value=safe_str(target_dict.get("연락처", "")))
             e_parents = st.text_input("부모(아빠/엄마)", value=safe_str(target_dict.get("부모(아빠/엄마)", "")))
             e_addr = st.text_input("주소", value=safe_str(target_dict.get("주소", "")))
             e_memo1 = st.text_area("비고1", value=get_memo1(target_dict))
             e_memo2 = st.text_area("비고2 (특이사항)", value=get_memo2(target_dict))
-            e_photo = st.file_uploader("사진 변경", type=["png", "jpg", "jpeg", "webp"])
+            e_photo = photo_picker_with_camera("사진 변경", "카메라로 프로필 사진 촬영", "edit_m_photo")
 
             if st.form_submit_button("💾 저장", type="primary", use_container_width=True):
                 with st.spinner("저장 중..."):
@@ -965,6 +1037,14 @@ def edit_student_dialog(target_dict):
                         up_p = upload_photo(e_photo, e_name)
                         if up_p:
                             p_url = up_p
+
+                    if chosen_g == "비활성화 (직접입력)" or inact_direct_input.strip():
+                        reason_clean = inact_direct_input.strip() or "안나옴"
+                        e_gubun = reason_clean if reason_clean in INACTIVE_REASONS else f"비활성: {reason_clean}"
+                        if not e_change.strip():
+                            e_change = datetime.date.today().strftime("%Y-%m-%d")
+                    else:
+                        e_gubun = chosen_g
 
                     r_idx = int(target_dict["sheet_row"])
                     actual_headers = [str(h).strip() for h in ws.row_values(1)]
@@ -1040,7 +1120,7 @@ if st.session_state["current_menu"] == "🏫 반":
 
     col_h1, col_h2 = st.columns([3, 1], gap="small")
     col_h1.subheader("🏫 반별 명단 및 반편성")
-    col_h2.button("✅ 출석체크", type="primary", use_container_width=True, on_click=switch_menu_callback, args=("✅ 출석",))
+    col_h2.button("✅ 출석체크", type="primary", use_container_width=True, on_click=switch_menu_callback, args=("✅ 출석", "전체보기"))
 
     fc1, fc2, fc3 = st.columns([2, 1.5, 1.5], gap="small")
     search_query = fc1.text_input("🔍 이름/비고 검색", placeholder="이름, 학교, 비고1, 특이사항 검색")
@@ -1112,36 +1192,44 @@ if st.session_state["current_menu"] == "🏫 반":
             st.markdown(f"<h4 style='color:#0366d6; border-bottom:1px solid #eee; margin-bottom:10px; padding-bottom:4px;'>{c_name} (활성 {active_in_group}명)</h4>", unsafe_allow_html=True)
 
             students_list = list(group.iterrows())
-            for i in range(0, len(students_list), 4):
-                cols = st.columns(4, gap="small")
-                for j in range(4):
+            for i in range(0, len(students_list), 3):
+                cols = st.columns(3, gap="small")
+                for j in range(3):
                     if i + j < len(students_list):
                         _, r = students_list[i + j]
                         inact_flag = r["is_inactive"]
-                        g_txt = get_gubun_value(r)
+                        inact_reason_disp = r["inactive_text"]
                         r_label = r["role_label"]
                         icon = "🚫" if inact_flag else ("✝️" if r["role"] == "pastor" else "🧑‍🏫" if r["role"] == "teacher" else "🌱" if r["is_new_friend"] else "👤")
                         p_url = normalize_media_url(r.get("사진", ""))
 
                         name_html = f"<del style='color:#888; font-weight:700;'>{r['이름']}</del>" if inact_flag else f"<b style='font-size:1.15rem;'>{r['이름']}</b>"
-                        sub_html = f"<span style='font-size:0.85rem; color:#c62828;'>({g_txt})</span>" if inact_flag else (
-                            f"<span style='font-size:0.85rem; color:#0366d6;'>({r_label})</span>" if r_label != "학생" else ""
-                        )
+                        role_tag = f"<span style='font-size:0.82rem; color:#0366d6;'>({r_label})</span>" if (not inact_flag and r_label != "학생") else ""
+                        under_photo_html = f"<div class='photo-under-badge'>{inact_reason_disp}</div>" if inact_flag else ""
 
                         with cols[j]:
                             with st.container(border=True):
-                                st.markdown('<div class="student-card"></div>', unsafe_allow_html=True)
-                                c_img, c_info = st.columns([1.6, 4.4], gap="small")
-                                with c_img:
+                                st.markdown('<div class="compact-member-card"></div>', unsafe_allow_html=True)
+                                c_photo, c_body = st.columns([1.4, 4.6], gap="small")
+                                with c_photo:
                                     if p_url.startswith("http"):
-                                        st.markdown(f'<img src="{p_url}" loading="lazy" class="simple-avatar">', unsafe_allow_html=True)
+                                        avatar_html = f'<img src="{p_url}" loading="lazy" class="simple-avatar">'
                                     else:
-                                        st.markdown(f'<div class="simple-avatar-icon">{icon}</div>', unsafe_allow_html=True)
-                                with c_info:
-                                    st.markdown(f"<div class='simple-name-box'>{name_html}{sub_html}</div>", unsafe_allow_html=True)
+                                        avatar_html = f'<div class="simple-avatar-icon">{icon}</div>'
+                                    st.markdown(f"<div class='member-photo-col'>{avatar_html}{under_photo_html}</div>", unsafe_allow_html=True)
 
-                                if st.button("상세", key=f"btn_link_{current_year}_{r['sheet_row']}", help="상세/수정"):
-                                    edit_student_dialog(r.to_dict())
+                                with c_body:
+                                    b_left, b_act1, b_act2 = st.columns([2.6, 1.2, 1.2], gap="small")
+                                    b_left.markdown(f"<div class='member-name-wrap'>{name_html}{role_tag}</div>", unsafe_allow_html=True)
+                                    if b_act1.button("상세", key=f"btn_dtl_{current_year}_{r['sheet_row']}", use_container_width=True):
+                                        edit_student_dialog(r.to_dict())
+                                    b_act2.button(
+                                        "출석",
+                                        key=f"btn_att_{current_year}_{r['sheet_row']}",
+                                        use_container_width=True,
+                                        on_click=switch_menu_callback,
+                                        args=("✅ 출석", safe_str(r.get(class_col, "")) or "전체보기"),
+                                    )
 
             with st.expander(f"➕ '{c_name}' 새친구 빠른 추가"):
                 with st.form(f"qa_{current_year}_{c_name.replace(' ', '_')}"):
@@ -1166,6 +1254,10 @@ if st.session_state["current_menu"] == "🏫 반":
 
 elif st.session_state["current_menu"] == "✅ 출석":
     st.subheader(f"✅ {current_year}년 주간 출석 체크")
+    class_filter_att_opts = ["전체보기"] + sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
+    focus_c = st.session_state.get("att_focus_class", "전체보기")
+    def_class_idx = class_filter_att_opts.index(focus_c) if focus_c in class_filter_att_opts else 0
+
     with st.container(border=True):
         c1, c2 = st.columns(2, gap="small")
         with c1:
@@ -1182,7 +1274,8 @@ elif st.session_state["current_menu"] == "✅ 출석":
                 sel_w = sel_w_raw
                 target_date = get_date_from_week_str(sel_w)
         with c2:
-            sel_class = st.selectbox("반 필터", ["전체보기"] + sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key))
+            sel_class = st.selectbox("반 필터", class_filter_att_opts, index=def_class_idx)
+            st.session_state["att_focus_class"] = sel_class
             show_inactive = st.checkbox("👀 비활성 포함 전체명단 표시")
 
     att_df = df.copy() if show_inactive else df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
@@ -1225,24 +1318,27 @@ elif st.session_state["current_menu"] == "✅ 출석":
             for c_name in sorted(grouped.groups.keys(), key=class_sort_key):
                 st.markdown(f"<div class='class-header'>🏷️ {c_name}</div>", unsafe_allow_html=True)
                 students_list = list(grouped.get_group(c_name).iterrows())
-                for i in range(0, len(students_list), 4):
-                    cols = st.columns(4, gap="small")
-                    for j in range(4):
+                for i in range(0, len(students_list), 3):
+                    cols = st.columns(3, gap="small")
+                    for j in range(3):
                         if i + j < len(students_list):
                             _, row = students_list[i + j]
                             inact_f = row["is_inactive"]
+                            inact_reason_disp = row["inactive_text"]
                             icon = "🚫" if inact_f else ("✝️" if row["role"] == "pastor" else "🧑‍🏫" if row["role"] == "teacher" else "🌱" if row["is_new_friend"] else "👤")
                             p_url = normalize_media_url(row.get("사진", ""))
+                            under_photo_html = f"<div class='photo-under-badge'>{inact_reason_disp}</div>" if inact_f else ""
 
                             with cols[j]:
                                 with st.container(border=True):
-                                    st.markdown('<div class="student-card attendance-card"></div>', unsafe_allow_html=True)
-                                    c_img, c_tgl = st.columns([1.6, 4.4], gap="small")
+                                    st.markdown('<div class="compact-member-card attendance-card"></div>', unsafe_allow_html=True)
+                                    c_img, c_tgl = st.columns([1.4, 4.6], gap="small")
                                     with c_img:
                                         if p_url.startswith("http"):
-                                            st.markdown(f'<img src="{p_url}" loading="lazy" class="simple-avatar">', unsafe_allow_html=True)
+                                            av_html = f'<img src="{p_url}" loading="lazy" class="simple-avatar">'
                                         else:
-                                            st.markdown(f'<div class="simple-avatar-icon">{icon}</div>', unsafe_allow_html=True)
+                                            av_html = f'<div class="simple-avatar-icon">{icon}</div>'
+                                        st.markdown(f"<div class='member-photo-col'>{av_html}{under_photo_html}</div>", unsafe_allow_html=True)
                                     with c_tgl:
                                         is_on = str(row.get(sel_w, "")).strip() == "1"
                                         new_att[str(row["sheet_row"])] = st.toggle(row["이름"], value=is_on, key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}")
@@ -1365,16 +1461,16 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
             n_class_custom = col1.text_input("학년(담임) 직접 입력", placeholder="예: 1-1 (담임명)")
             n_class = n_class_custom.strip() if n_class_sel == "✏️ 직접 입력" else n_class_sel
 
-            gubun_choices_add = GUBUN_OPTIONS + ["✏️ 직접 입력"]
-            n_gubun_sel = col2.selectbox("구분 (학생/목사님/전도사님/선생님 등)", gubun_choices_add, index=1)
-            n_gubun_custom = col2.text_input("구분 직접 입력", placeholder="예: 학생, 목사님, 전도사님, 선생님")
-            n_gubun = n_gubun_custom.strip() if n_gubun_sel == "✏️ 직접 입력" else n_gubun_sel
+            gubun_choices_add = ["학생", "새친구", "목사님", "전도사님", "선생님", "비활성화 (직접입력)"]
+            n_gubun_sel = col2.selectbox("구분 / 비활성화", gubun_choices_add, index=1)
+            n_inact_direct = col2.text_input("비활성화 사유 직접 입력", placeholder="비활성화 시 사유 입력")
 
             n_reg = col1.date_input("등록일자", value=datetime.date.today()).strftime("%Y-%m-%d")
             n_school = col2.text_input("학교")
             n_memo1 = st.text_input("비고1")
             n_memo2 = st.text_area("비고2 (특이사항)")
-            n_photo = st.file_uploader("사진 첨부", type=["png", "jpg", "jpeg", "webp"])
+            n_photo = photo_picker_with_camera("사진 첨부", "카메라로 사진 촬영", f"add_m_photo_{current_year}")
+
             if st.form_submit_button("✨ 등록하기", type="primary"):
                 if not n_name.strip() or not n_class:
                     st.error("이름과 학년(담임)을 입력해주세요.")
@@ -1382,13 +1478,22 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
                     p_url = upload_photo(n_photo, n_name) if n_photo else ""
                     if not p_url:
                         p_url = match_existing_photo({"이름": n_name}, build_legacy_photo_lookup(ACTIVE_SHEET_ID))
+
+                    is_inact_new = (n_gubun_sel == "비활성화 (직접입력)") or bool(n_inact_direct.strip())
+                    if is_inact_new:
+                        r_txt = n_inact_direct.strip() or "안나옴"
+                        final_g = r_txt if r_txt in INACTIVE_REASONS else f"비활성: {r_txt}"
+                    else:
+                        final_g = n_gubun_sel
+
                     new_row = [""] * len(headers)
                     h_map = {str(h): idx for idx, h in enumerate(headers)}
                     if "학생ID" in h_map: new_row[h_map["학생ID"]] = f"S{current_year[2:]}-{str(uuid.uuid4())[:4].upper()}"
                     if "이름" in h_map: new_row[h_map["이름"]] = n_name.strip()
                     if class_col in h_map: new_row[h_map[class_col]] = n_class
-                    if "구분" in h_map: new_row[h_map["구분"]] = n_gubun
+                    if "구분" in h_map: new_row[h_map["구분"]] = final_g
                     if "등록일" in h_map: new_row[h_map["등록일"]] = n_reg
+                    if "변동일" in h_map and is_inact_new: new_row[h_map["변동일"]] = datetime.date.today().strftime("%Y-%m-%d")
                     if "학교" in h_map: new_row[h_map["학교"]] = n_school
                     if "비고1" in h_map: new_row[h_map["비고1"]] = n_memo1
                     if "비고2" in h_map: new_row[h_map["비고2"]] = n_memo2
@@ -1610,18 +1715,27 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
             a_t = st.text_input("행사명 (필수)")
             a_c = st.text_area("내용")
             a_n = st.text_input("공지사항")
-            a_f = st.file_uploader("사진/동영상 (최대 15개)", accept_multiple_files=True, type=["png", "jpg", "jpeg", "webp", "mp4", "mov"])
+            a_f = st.file_uploader("사진/동영상 파일 선택 (최대 15개)", accept_multiple_files=True, type=["png", "jpg", "jpeg", "webp", "mp4", "mov"])
+            a_cam = st.camera_input("📷 카메라로 바로 사진 촬영 (1장 추가)")
             if st.form_submit_button("저장", type="primary"):
                 if not a_t.strip():
                     st.error("행사명을 입력해주세요.")
                 else:
                     with st.spinner("저장 중..."):
                         urls = [""] * 15
+                        slot_idx = 0
                         if a_f:
-                            for idx_f, f_item in enumerate(a_f[:15]):
+                            for f_item in a_f:
+                                if slot_idx >= 15:
+                                    break
                                 up_url = upload_photo(f_item, a_t)
                                 if up_url:
-                                    urls[idx_f] = up_url
+                                    urls[slot_idx] = up_url
+                                    slot_idx += 1
+                        if a_cam and slot_idx < 15:
+                            up_cam = upload_photo(a_cam, a_t)
+                            if up_cam:
+                                urls[slot_idx] = up_cam
                         act_h = [str(h).strip() for h in ws_act.row_values(1)]
                         h_map = {str(h).strip(): idx for idx, h in enumerate(act_h)}
                         new_row = [""] * len(act_h)
@@ -1654,12 +1768,16 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                 e_c = st.text_area("내용", value=safe_str(t_event.get("세부내용", "")))
                 e_n = st.text_input("공지", value=safe_str(t_event.get("공지사항", "")))
                 bulk_files = st.file_uploader("➕ 새 사진/영상 추가", accept_multiple_files=True, type=["png", "jpg", "jpeg", "webp", "mp4", "mov"])
+                e_cam = st.camera_input("📷 카메라로 바로 사진 촬영 추가")
                 if st.form_submit_button("📝 저장", type="primary", use_container_width=True):
                     with st.spinner("저장 중..."):
                         final_urls = [get_photo_url_safe(t_event, i) for i in range(1, 16)]
-                        if bulk_files:
+                        add_items = list(bulk_files) if bulk_files else []
+                        if e_cam:
+                            add_items.append(e_cam)
+                        if add_items:
                             empty_slots = [idx_e for idx_e, val_u in enumerate(final_urls) if not val_u.startswith("http")]
-                            for f_item, slot_i in zip(bulk_files, empty_slots):
+                            for f_item, slot_i in zip(add_items, empty_slots):
                                 up_u = upload_photo(f_item, e_t)
                                 if up_u:
                                     final_urls[slot_i] = up_u
@@ -1812,7 +1930,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리":
                 rc_detail = st.text_input("내용")
                 rc_cost = st.number_input("비용 (원)", min_value=0, step=1000)
                 rc_memo = st.text_input("비고")
-                rc_photo = st.file_uploader("영수증 사진", type=["png", "jpg", "jpeg", "webp"])
+                rc_photo = photo_picker_with_camera("영수증 사진", "카메라로 영수증 촬영", f"new_rcpt_p_{current_year}")
                 if st.form_submit_button("등록 완료", type="primary"):
                     if not rc_vendor.strip() or rc_cost == 0:
                         st.error("구매처와 비용을 입력해주세요.")
@@ -1835,7 +1953,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리":
                     e_dt = st.text_input("내용", value=safe_str(target.get("내용", "")))
                     e_c = st.number_input("비용", value=parse_int_safe(target.get("비용", 0)), step=1000)
                     e_m = st.text_input("비고", value=safe_str(target.get("비고", "")))
-                    e_p = st.file_uploader("영수증 변경", type=["png", "jpg", "jpeg", "webp"])
+                    e_p = photo_picker_with_camera("영수증 변경", "카메라로 영수증 다시 촬영", f"edit_rcpt_p_{current_year}")
                     if st.form_submit_button("수정 저장"):
                         p_url = safe_str(target.get("영수증사진", ""))
                         if e_p:
@@ -1935,7 +2053,7 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
                     out_detail = st.text_input("내용")
                     out_amount = st.number_input("지출액 (원)", min_value=0, step=1000)
                     out_memo = st.text_input("비고")
-                    out_photo = st.file_uploader("영수증 사진", type=["png", "jpg", "jpeg", "webp"])
+                    out_photo = photo_picker_with_camera("영수증 사진", "카메라로 회비 영수증 촬영", f"new_out_p_{current_year}")
                     if st.form_submit_button("추가", type="primary"):
                         p_url = upload_photo(out_photo, f"회비지출_{out_detail}") if out_photo else ""
                         ws_out.append_row([len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail, format_won(out_amount), out_memo, p_url])
@@ -1973,7 +2091,7 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
                         e_c = st.text_input("내용", value=safe_str(t.get("내용", "")))
                         e_a = st.number_input("지출액", value=parse_int_safe(t.get("지출액", 0)), step=1000)
                         e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
-                        e_p = st.file_uploader("영수증 변경", type=["png", "jpg", "jpeg", "webp"])
+                        e_p = photo_picker_with_camera("영수증 변경", "카메라로 회비 영수증 촬영", f"edit_out_p_{current_year}")
                         if st.form_submit_button("저장"):
                             p_url = safe_str(t.get("영수증사진", ""))
                             if e_p:
