@@ -46,8 +46,6 @@ if "base_font_size" not in st.session_state:
     st.session_state["base_font_size"] = 16
 if "authenticated" not in st.session_state:
     st.session_state["authenticated"] = False
-if "privacy_mode" not in st.session_state:
-    st.session_state["privacy_mode"] = True
 if "chongmu_auth" not in st.session_state:
     st.session_state["chongmu_auth"] = False
 if "current_menu" not in st.session_state:
@@ -293,7 +291,7 @@ else:
     st.stop()
 
 # ==========================================
-# 3. 공통 유틸리티 및 구분/비고 헬퍼 함수
+# 3. 공통 유틸리티 및 구분/비고/사진 헬퍼 함수
 # ==========================================
 def switch_menu_callback(menu_name):
     st.session_state["current_menu"] = menu_name
@@ -305,7 +303,6 @@ def safe_str(val):
     return str(val).strip()
 
 def get_gubun_value(row) -> str:
-    """2027년 '구분' 컬럼 우선, 호환용 '학교상태'/'상태' 폴백"""
     for col_name in ["구분", "학교상태", "상태"]:
         val = safe_str(row.get(col_name, ""))
         if val:
@@ -316,7 +313,6 @@ def get_memo1(row) -> str:
     return safe_str(row.get("비고1", row.get("비고", "")))
 
 def get_memo2(row) -> str:
-    """비고2 (특이사항)"""
     return safe_str(row.get("비고2", row.get("특이사항", "")))
 
 def get_combined_memo(row) -> str:
@@ -360,7 +356,6 @@ def parse_date_safe(date_str):
         return datetime.date.today()
 
 def normalize_role_label(row) -> str:
-    """구분/반/비고1/비고2를 기준으로 역할명 반환 (학생 / 목사님 / 전도사님 / 선생님 / 교역자 / 교사)"""
     g = get_gubun_value(row)
     c = safe_str(row.get("학년(담임)", row.get("반", "")))
     m = get_combined_memo(row)
@@ -375,7 +370,7 @@ def normalize_role_label(row) -> str:
     if g in ["선생님", "교사"]:
         return "선생님" if g == "선생님" else "교사"
 
-    if g in INACTIVE_STATUS_ALL or g == "새친구" or g == "학생" or g == "일반":
+    if g in INACTIVE_STATUS_ALL or g in ["새친구", "학생", "일반"]:
         if "목사" in combined:
             return "목사님"
         if "전도사" in combined:
@@ -389,8 +384,7 @@ def normalize_role_label(row) -> str:
     return g
 
 def is_inactive_row(row) -> bool:
-    g = get_gubun_value(row)
-    return g in INACTIVE_STATUS_ALL
+    return get_gubun_value(row) in INACTIVE_STATUS_ALL
 
 def is_new_friend_row(row) -> bool:
     g = get_gubun_value(row)
@@ -398,7 +392,6 @@ def is_new_friend_row(row) -> bool:
     return (g == "새친구") or ("새친구" in m)
 
 def get_role(row) -> str:
-    """통계/집계용 내부 역할 코드: 'pastor' | 'teacher' | 'student'"""
     role_lbl = normalize_role_label(row)
     if role_lbl in ["목사님", "교역자"]:
         return "pastor"
@@ -470,8 +463,11 @@ def is_video_url(url: str) -> bool:
     return ("vid=1" in u) or any(ext in u for ext in [".mp4", ".mov", ".m4v", ".webm"])
 
 def normalize_media_url(url: str) -> str:
-    u = safe_str(url)
-    return u.replace("&vid=1", "").replace("?vid=1", "")
+    return safe_str(url).replace("&vid=1", "").replace("?vid=1", "")
+
+def clean_person_name_for_match(name: str) -> str:
+    n = re.sub(r"\([^)]*\)", "", safe_str(name))
+    return re.sub(r"\s+", "", n)
 
 def upload_photo(file, name):
     if not file:
@@ -590,7 +586,7 @@ def chunked_update(worksheet, cells, chunk_size=200):
         time.sleep(0.4)
 
 # ==========================================
-# 4. 구글 시트 연동 (접속 연도 기준)
+# 4. 구글 시트 연동 및 기존 사진 자동 매칭
 # ==========================================
 @st.cache_resource
 def init_connection():
@@ -599,9 +595,9 @@ def init_connection():
     return gspread.authorize(creds)
 
 @st.cache_resource
-def get_worksheets(year_str: str):
+def get_worksheets_for_sheet(sheet_id: str):
     client = init_connection()
-    sh = client.open_by_key(YEAR_CONFIG[year_str]["sheet_id"])
+    sh = client.open_by_key(sheet_id)
 
     def safe_get_or_create(title, rows, cols, headers=None):
         try:
@@ -622,9 +618,57 @@ def get_worksheets(year_str: str):
     ws_b = safe_get_or_create("주보관리", 60, 10, ["주차", "날짜", "주보이미지1", "주보이미지2", "비고", "업데이트일시"])
     return ws_m, ws_a, ws_s, ws_r, ws_in, ws_out, ws_p, ws_b
 
-@st.cache_data(ttl=20, max_entries=4)
-def fetch_sheet_data(year_str: str):
-    return [ws_item.get_all_values() for ws_item in get_worksheets(year_str)]
+@st.cache_data(ttl=20, max_entries=6)
+def fetch_sheet_values_by_id(sheet_id: str):
+    return [ws_item.get_all_values() for ws_item in get_worksheets_for_sheet(sheet_id)]
+
+@st.cache_data(ttl=120, max_entries=2)
+def build_legacy_photo_lookup(current_sheet_id: str) -> dict:
+    """2026년 시트(및 기존 시트)에서 이름/학생ID 기반 사진 URL 맵 구성"""
+    photo_map = {}
+    candidate_ids = [YEAR_CONFIG["2026"]["sheet_id"], current_sheet_id]
+    seen_ids = set()
+    for sid in candidate_ids:
+        if not sid or sid in seen_ids:
+            continue
+        seen_ids.add(sid)
+        try:
+            vals_all = fetch_sheet_values_by_id(sid)
+            if not vals_all or len(vals_all[0]) < 2:
+                continue
+            m_vals = vals_all[0]
+            h_row = [str(c).strip() for c in m_vals[0]]
+            if "사진" not in h_row or "이름" not in h_row:
+                continue
+            p_idx = h_row.index("사진")
+            n_idx = h_row.index("이름")
+            id_idx = h_row.index("학생ID") if "학생ID" in h_row else -1
+            for r_vals in m_vals[1:]:
+                if len(r_vals) <= max(p_idx, n_idx):
+                    continue
+                p_url = safe_str(r_vals[p_idx])
+                nm_raw = safe_str(r_vals[n_idx])
+                if not p_url.startswith("http") or not nm_raw:
+                    continue
+                photo_map.setdefault(f"name:{clean_person_name_for_match(nm_raw)}", p_url)
+                photo_map.setdefault(f"raw_name:{nm_raw}", p_url)
+                if id_idx >= 0 and len(r_vals) > id_idx and safe_str(r_vals[id_idx]):
+                    photo_map.setdefault(f"id:{safe_str(r_vals[id_idx])}", p_url)
+        except Exception:
+            continue
+    return photo_map
+
+def match_existing_photo(row, photo_lookup: dict) -> str:
+    cur_p = safe_str(row.get("사진", ""))
+    if cur_p.startswith("http"):
+        return cur_p
+    sid = safe_str(row.get("학생ID", ""))
+    nm = safe_str(row.get("이름", ""))
+    cnm = clean_person_name_for_match(nm)
+    for key in [f"id:{sid}", f"name:{cnm}", f"raw_name:{nm}"]:
+        if key and photo_lookup.get(key, "").startswith("http"):
+            return photo_lookup[key]
+    return ""
 
 def force_refresh_data():
     st.cache_data.clear()
@@ -632,9 +676,10 @@ def force_refresh_data():
     st.rerun()
 
 def get_all_data(year_str: str):
+    sheet_id = YEAR_CONFIG[year_str]["sheet_id"]
     try:
-        worksheets = get_worksheets(year_str)
-        values_list = fetch_sheet_data(year_str)
+        worksheets = get_worksheets_for_sheet(sheet_id)
+        values_list = fetch_sheet_values_by_id(sheet_id)
         dfs = []
         for vals in values_list:
             clean_cols = [str(c).strip() for c in vals[0]] if len(vals) > 0 else []
@@ -663,6 +708,11 @@ def get_all_data(year_str: str):
                 df_m["비고2"] = ""
             df_m["비고1"] = df_m.apply(get_memo1, axis=1)
             df_m["비고2"] = df_m.apply(get_memo2, axis=1)
+
+            if "사진" not in df_m.columns:
+                df_m["사진"] = ""
+            photo_lookup = build_legacy_photo_lookup(sheet_id)
+            df_m["사진"] = df_m.apply(lambda r: match_existing_photo(r, photo_lookup), axis=1)
 
         first_headers = [str(c).strip() for c in values_list[0][0]] if len(values_list[0]) > 0 else []
         return (
@@ -894,7 +944,7 @@ def edit_student_dialog(target_dict):
 
                     r_idx = int(target_dict["sheet_row"])
                     actual_headers = [str(h).strip() for h in ws.row_values(1)]
-                    needed_cols = ["구분", "비고1", "비고2"]
+                    needed_cols = ["구분", "비고1", "비고2", "사진"]
                     missing_cols = [nc for nc in needed_cols if nc not in actual_headers]
                     if missing_cols:
                         start_col = len(actual_headers) + 1
@@ -1262,23 +1312,30 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
         st.rerun()
 
     if st.session_state["m_sub"] == "👀 전체보기":
+        matched_cnt = int((df["사진"].apply(lambda x: safe_str(x).startswith("http"))).sum()) if "사진" in df.columns else 0
+        c_info_p, c_btn_p = st.columns([3, 1], gap="small")
+        c_info_p.info(f"🖼️ 기존 사진 연결 현황: 총 {len(df)}명 중 **{matched_cnt}명** 연결됨 (개인정보 열람 비밀번호 없이 전체 표시)")
+        if c_btn_p.button("💾 기존 사진 시트에 반영", use_container_width=True):
+            with st.spinner("연결된 사진 URL을 구글 시트에 저장 중..."):
+                actual_h = [str(h).strip() for h in ws.row_values(1)]
+                if "사진" not in actual_h:
+                    ws.add_cols(3)
+                    actual_h = [str(h).strip() for h in ws.row_values(1)]
+                    ws.update_cell(1, len(actual_h) + 1, "사진")
+                    actual_h.append("사진")
+                p_col_idx = actual_h.index("사진") + 1
+                cells_p = [
+                    gspread.Cell(int(r_item["sheet_row"]), p_col_idx, safe_str(r_item.get("사진", "")))
+                    for _, r_item in df.iterrows()
+                    if safe_str(r_item.get("사진", "")).startswith("http")
+                ]
+                chunked_update(ws, cells_p)
+            st.success(f"✅ {len(cells_p)}명의 사진 URL을 시트에 반영했습니다!")
+            time.sleep(0.8)
+            force_refresh_data()
+
         df_display = df[available_cols].copy()
-        if st.session_state["privacy_mode"]:
-            for c_priv in ["생년월일", "부모(아빠/엄마)", "연락처", "주소"]:
-                if c_priv in df_display.columns:
-                    df_display[c_priv] = "🔒 [보호됨]"
         st.dataframe(df_display, use_container_width=True, hide_index=True)
-        if st.session_state["privacy_mode"]:
-            priv_pwd = st.text_input("개인정보 열람 비밀번호", type="password")
-            if st.button("🔓 개인정보 표시"):
-                if priv_pwd == st.secrets.get("admin_password", ""):
-                    st.session_state["privacy_mode"] = False
-                    st.rerun()
-                else:
-                    st.error("❌ 비밀번호가 일치하지 않습니다.")
-        elif st.button("🔒 개인정보 숨기기"):
-            st.session_state["privacy_mode"] = True
-            st.rerun()
 
     elif st.session_state["m_sub"] == "➕ 인원추가":
         with st.form(f"add_new_{current_year}"):
@@ -1288,7 +1345,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
             n_class_custom = col1.text_input("학년(담임) 직접 입력", placeholder="예: 1-1 (담임명)")
             n_class = n_class_custom.strip() if n_class_sel == "✏️ 직접 입력" else n_class_sel
 
-            n_gubun_sel = col2.selectbox("구분 (학생/목사님/전도사님/선생님 등)", gubun_choices_add := GUBUN_OPTIONS + ["✏️ 직접 입력"], index=1)
+            n_gubun_sel = col2.selectbox("구분 (학생/목사님/전도사님/선생님 등)", GUBUN_OPTIONS + ["✏️ 직접 입력"], index=1)
             n_gubun_custom = col2.text_input("구분 직접 입력", placeholder="예: 학생, 목사님, 전도사님, 선생님")
             n_gubun = n_gubun_custom.strip() if n_gubun_sel == "✏️ 직접 입력" else n_gubun_sel
 
@@ -1302,6 +1359,8 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
                     st.error("이름과 학년(담임)을 입력해주세요.")
                 else:
                     p_url = upload_photo(n_photo, n_name) if n_photo else ""
+                    if not p_url:
+                        p_url = match_existing_photo({"이름": n_name}, build_legacy_photo_lookup(ACTIVE_SHEET_ID))
                     new_row = [""] * len(headers)
                     h_map = {str(h): idx for idx, h in enumerate(headers)}
                     if "학생ID" in h_map: new_row[h_map["학생ID"]] = f"S{current_year[2:]}-{str(uuid.uuid4())[:4].upper()}"
@@ -1323,12 +1382,7 @@ elif st.session_state["current_menu"] == "🌱 새친구":
     st.subheader(f"🌱 {current_year}년 새친구 명단")
     news = df[df["is_new_friend"] & (~df["is_inactive"])].copy()
     if not news.empty:
-        news_display = news[available_cols].copy()
-        if st.session_state.get("privacy_mode", True):
-            for c_priv in ["생년월일", "부모(아빠/엄마)", "연락처", "주소"]:
-                if c_priv in news_display.columns:
-                    news_display[c_priv] = news_display[c_priv].apply(lambda x: "🔒 [보호됨]" if safe_str(x) else "")
-        st.dataframe(news_display, use_container_width=True, hide_index=True)
+        st.dataframe(news[available_cols], use_container_width=True, hide_index=True)
     else:
         st.info("등록된 새친구가 없습니다.")
 
