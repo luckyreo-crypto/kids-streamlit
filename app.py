@@ -17,7 +17,7 @@ import gc
 st.set_page_config(page_title="27년 슈팅스타 통합관리 V2.0", page_icon="🌱", layout="wide")
 
 # ✅ 2027년 새 스프레드시트 ID (A안: 새 시트 생성 후 ID 교체)
-SHEET_ID_2027 = st.secrets.get("SHEET_ID_2027", "YOUR_2027_GOOGLE_SHEET_ID")
+SHEET_ID_2027 = st.secrets.get("SHEET_ID_2027", "Y1F9AGqp9vc6HDl9F-4X-sInmL0_shZWsn9NDpaAFecNw")
 start_date = datetime.date(2027, 1, 3)  # 2027년 첫 주일 (1주 기준)
 
 st.markdown('<div id="top-anchor"></div><a href="#top-anchor" class="fab-button">⬆ 맨 위로</a>', unsafe_allow_html=True)
