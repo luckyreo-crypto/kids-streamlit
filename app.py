@@ -50,6 +50,7 @@ ROSTER_2027_HEADERS = [
     "비고1", "비고2"
 ]
 
+FINANCE_MENUS = {"🧾 비용집행관리", "💰 교사 회비 사용내역"}
 DEFAULT_FONT_PX = 20.8
 
 if "selected_year" not in st.session_state:
@@ -58,8 +59,8 @@ if "base_font_size" not in st.session_state:
     st.session_state["base_font_size"] = DEFAULT_FONT_PX
 if "authenticated" not in st.session_state:
     st.session_state["authenticated"] = False
-if "chongmu_auth" not in st.session_state:
-    st.session_state["chongmu_auth"] = False
+if "user_role_level" not in st.session_state:
+    st.session_state["user_role_level"] = "guest"  # "admin" | "user"
 if "current_menu" not in st.session_state:
     st.session_state["current_menu"] = "🏫 반"
 if "last_sync_time" not in st.session_state:
@@ -199,8 +200,8 @@ st.markdown(f"""
     }}
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) button {{
         min-height: 36px !important;
-        padding: 2px 8px !important;
-        font-size: 0.85rem !important;
+        padding: 2px 10px !important;
+        font-size: 0.88rem !important;
     }}
 
     .member-photo-col {{
@@ -240,14 +241,6 @@ st.markdown(f"""
         max-width: 100%;
         word-break: keep-all;
     }}
-    .member-row-mid {{
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        min-height: 58px;
-        flex-wrap: wrap;
-    }}
     .member-name-wrap {{
         font-size: 1.15rem;
         line-height: 1.25;
@@ -255,11 +248,7 @@ st.markdown(f"""
         align-items: center;
         gap: 6px;
         flex-wrap: wrap;
-    }}
-    .member-inline-menu {{
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
+        min-height: 58px;
     }}
 
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] {{
@@ -311,8 +300,11 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# 2. 로그인 제어 (연도 선택 후 접속)
+# 2. 로그인 제어 (관리자 / 일반사용자 분리)
 # ==========================================
+admin_pwd = get_secret_safe("admin_password", "")
+user_pwd = get_secret_safe("user_password", "")
+
 if not st.session_state["authenticated"]:
     col1, col2, col3 = st.columns([1, 2, 1], gap="small")
     with col2:
@@ -320,16 +312,25 @@ if not st.session_state["authenticated"]:
             st.markdown(f"<h2 style='text-align: center; color: #0366d6;'>🌱 {current_year} 슈팅스타 통합관리</h2>", unsafe_allow_html=True)
             st.markdown("<p style='text-align: center; color: #555; margin-bottom: 6px;'>접속할 연도를 선택하세요</p>", unsafe_allow_html=True)
             render_year_switcher("login")
-            st.markdown("<p style='text-align: center; color: gray; margin-top: 12px;'>관리자 비밀번호를 입력해주세요.</p>", unsafe_allow_html=True)
+            st.markdown("<p style='text-align: center; color: gray; margin-top: 12px;'>관리자 또는 일반사용자 비밀번호를 입력해주세요.</p>", unsafe_allow_html=True)
             pwd = st.text_input("비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
             if st.button("🚀 접속하기", use_container_width=True, type="primary"):
-                admin_pw = get_secret_safe("admin_password", "")
-                if admin_pw and pwd == admin_pw:
+                entered = pwd.strip()
+                if admin_pwd and entered == admin_pwd:
                     st.session_state["authenticated"] = True
+                    st.session_state["user_role_level"] = "admin"
+                    st.rerun()
+                elif user_pwd and entered == user_pwd:
+                    st.session_state["authenticated"] = True
+                    st.session_state["user_role_level"] = "user"
+                    if st.session_state["current_menu"] in FINANCE_MENUS:
+                        st.session_state["current_menu"] = "🏫 반"
                     st.rerun()
                 else:
                     st.error("❌ 비밀번호가 일치하지 않습니다.")
     st.stop()
+
+is_admin_user = st.session_state.get("user_role_level") == "admin"
 
 GOOGLE_PROXY_URL = get_secret_safe("GOOGLE_PROXY_URL", "")
 if not GOOGLE_PROXY_URL:
@@ -340,6 +341,8 @@ if not GOOGLE_PROXY_URL:
 # 3. 공통 유틸리티 및 구분/비활성/카메라 업로드 함수
 # ==========================================
 def switch_menu_callback(menu_name, class_filter=None):
+    if menu_name in FINANCE_MENUS and not is_admin_user:
+        menu_name = "🏫 반"
     st.session_state["current_menu"] = menu_name
     st.session_state["menu_radio"] = menu_name
     if class_filter is not None:
@@ -438,7 +441,6 @@ def is_inactive_row(row) -> bool:
     return False
 
 def get_inactive_display_text(row) -> str:
-    """사진 밑에 표시할 비활성 사유/직접입력 내용"""
     g = get_gubun_value(row)
     if not is_inactive_row(row):
         return ""
@@ -536,7 +538,6 @@ def clean_person_name_for_match(name: str) -> str:
     return re.sub(r"\s+", "", n)
 
 def photo_picker_with_camera(label_upload: str, label_camera: str, key_prefix: str):
-    """파일/갤러리 선택과 핸드폰 카메라 촬영 중 하나를 바로 선택해 쓸 수 있게 제공"""
     mode = st.radio(
         f"{label_upload} 방식",
         ["📁 파일/갤러리", "📷 카메라 촬영"],
@@ -808,15 +809,20 @@ def get_all_data(year_str: str):
 ws, df, headers, ws_act, df_act, ws_stat, df_stat, ws_r, df_r, ws_in, df_in, ws_out, df_out, ws_p, df_p, ws_b, df_b = get_all_data(current_year)
 
 # ==========================================
-# 5. 사이드바 (연도 전환 및 메뉴)
+# 5. 사이드바 (권한별 메뉴 필터링)
 # ==========================================
-menu_options = [
+all_menu_options = [
     "🏫 반", "✅ 출석", "📋 교적부 관리", "🌱 새친구", "🎂 생일",
     "🙏 기도순서", "📝 주보", "⚙️ 행사", "📊 통계", "🧾 비용집행관리", "💰 교사 회비 사용내역"
 ]
+menu_options = all_menu_options if is_admin_user else [m for m in all_menu_options if m not in FINANCE_MENUS]
+
+if st.session_state["current_menu"] not in menu_options:
+    st.session_state["current_menu"] = "🏫 반"
 
 with st.sidebar:
-    st.markdown(f"### 🌱 {current_year} 슈팅스타")
+    role_badge_txt = "관리자" if is_admin_user else "일반사용자"
+    st.markdown(f"### 🌱 {current_year} 슈팅스타 ({role_badge_txt})")
     render_year_switcher("side")
     st.caption(f"동기화: `{st.session_state['last_sync_time']}` | 배율: `{font_px / 16:.1f}x`")
     col_s1, col_s2, col_s3 = st.columns([2, 1, 1], gap="small")
@@ -988,8 +994,6 @@ def edit_student_dialog(target_dict):
         st.markdown(f"**비고1:** {get_memo1(target_dict)}")
         st.markdown(f"**비고2 (특이사항):** {get_memo2(target_dict)}")
 
-        st.button("✅ 출석체크로 이동", use_container_width=True, on_click=switch_menu_callback, args=("✅ 출석", safe_str(target_dict.get(class_col, "")) or "전체보기"))
-
     with tab_edit:
         cur_c = safe_str(target_dict.get(class_col, ""))
         sel_c_opts = base_class_choices + ["✏️ 직접 입력"]
@@ -1092,13 +1096,14 @@ def edit_student_dialog(target_dict):
                     force_refresh_data()
 
 # ==========================================
-# 7. 메인 화면 렌더링 (접속 연도 표시)
+# 7. 메인 화면 렌더링 (접속 연도 및 권한 표시)
 # ==========================================
+권한_표시 = "관리자 (전체 메뉴)" if is_admin_user else "일반사용자"
 st.markdown(
     f"""
     <div class="year-banner">
         <div><strong>📌 {current_year}년 슈팅스타 유년부</strong> <span style="color:#555;">(기준일: {start_date})</span></div>
-        <div style="color:#0366d6; font-weight:700;">사이드바에서 연도 전환 가능</div>
+        <div style="color:#0366d6; font-weight:700;">권한: {권한_표시}</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -1219,17 +1224,10 @@ if st.session_state["current_menu"] == "🏫 반":
                                     st.markdown(f"<div class='member-photo-col'>{avatar_html}{under_photo_html}</div>", unsafe_allow_html=True)
 
                                 with c_body:
-                                    b_left, b_act1, b_act2 = st.columns([2.6, 1.2, 1.2], gap="small")
+                                    b_left, b_act = st.columns([3.8, 1.3], gap="small")
                                     b_left.markdown(f"<div class='member-name-wrap'>{name_html}{role_tag}</div>", unsafe_allow_html=True)
-                                    if b_act1.button("상세", key=f"btn_dtl_{current_year}_{r['sheet_row']}", use_container_width=True):
+                                    if b_act.button("상세", key=f"btn_dtl_{current_year}_{r['sheet_row']}", use_container_width=True):
                                         edit_student_dialog(r.to_dict())
-                                    b_act2.button(
-                                        "출석",
-                                        key=f"btn_att_{current_year}_{r['sheet_row']}",
-                                        use_container_width=True,
-                                        on_click=switch_menu_callback,
-                                        args=("✅ 출석", safe_str(r.get(class_col, "")) or "전체보기"),
-                                    )
 
             with st.expander(f"➕ '{c_name}' 새친구 빠른 추가"):
                 with st.form(f"qa_{current_year}_{c_name.replace(' ', '_')}"):
@@ -1888,240 +1886,220 @@ elif st.session_state["current_menu"] == "📊 통계":
     cumul_table = report_df[[class_col, "이름", "구분", "출석수"]].sort_values(by=["출석수", "이름"], ascending=[False, True])
     st.dataframe(cumul_table, use_container_width=True, hide_index=True)
 
-elif st.session_state["current_menu"] == "🧾 비용집행관리":
-    if not st.session_state["chongmu_auth"]:
-        st.warning("🔒 총무 권한이 필요한 메뉴입니다.")
-        cpwd = st.text_input("총무 전용 비밀번호", type="password", key="pwd_receipt")
-        if st.button("인증", key="btn_auth_receipt"):
-            if cpwd == get_secret_safe("chongmu_password", "admin1234"):
-                st.session_state["chongmu_auth"] = True
-                st.rerun()
-            else:
-                st.error("❌ 비밀번호가 일치하지 않습니다.")
-    else:
-        st.subheader(f"🧾 {current_year}년 비용집행관리")
-        if not df_r.empty:
-            df_r_calc = df_r.copy()
-            df_r_calc["날짜_dt"] = pd.to_datetime(df_r_calc["날짜"], errors="coerce")
-            df_r_calc["비용_num"] = df_r_calc["비용"].apply(parse_int_safe)
-            curr_m_start = datetime.date.today().replace(day=1)
-            monthly_cost = df_r_calc[df_r_calc["날짜_dt"].dt.date >= curr_m_start]["비용_num"].sum()
-            total_cost = df_r_calc["비용_num"].sum()
-            mc1, mc2 = st.columns(2, gap="small")
-            mc1.metric(f"{curr_m_start.month}월 집행액", format_won(monthly_cost))
-            mc2.metric("누적 집행액", format_won(total_cost))
-            st.divider()
-
-        r_opts = ["👀 조회", "➕ 등록", "📝 수정", "🚨 삭제"]
-        r_sub_val = st.radio("메뉴", r_opts, index=r_opts.index(st.session_state["rcpt_sub"]), horizontal=True, label_visibility="collapsed", key="rcpt_sub_radio")
-        if r_sub_val != st.session_state["rcpt_sub"]:
-            st.session_state["rcpt_sub"] = r_sub_val
-            st.rerun()
-
-        if st.session_state["rcpt_sub"] == "👀 조회" and not df_r.empty:
-            disp_r = df_r_calc[["번호", "날짜", "구매처", "내용", "비용_num", "비고"]].copy()
-            disp_r["비용"] = disp_r["비용_num"].apply(format_won)
-            st.dataframe(disp_r[["번호", "날짜", "구매처", "내용", "비용", "비고"]], use_container_width=True, hide_index=True)
-
-        elif st.session_state["rcpt_sub"] == "➕ 등록":
-            with st.form(f"new_rcpt_{current_year}"):
-                rc_date = st.date_input("날짜", datetime.date.today()).strftime("%Y-%m-%d")
-                rc_vendor = st.text_input("구매처")
-                rc_detail = st.text_input("내용")
-                rc_cost = st.number_input("비용 (원)", min_value=0, step=1000)
-                rc_memo = st.text_input("비고")
-                rc_photo = photo_picker_with_camera("영수증 사진", "카메라로 영수증 촬영", f"new_rcpt_p_{current_year}")
-                if st.form_submit_button("등록 완료", type="primary"):
-                    if not rc_vendor.strip() or rc_cost == 0:
-                        st.error("구매처와 비용을 입력해주세요.")
-                    else:
-                        p_url = upload_photo(rc_photo, f"영수증_{rc_vendor}") if rc_photo else ""
-                        ws_r.append_row([len(df_r) + 1 if not df_r.empty else 1, rc_date, rc_vendor, rc_detail, format_won(rc_cost), rc_memo, p_url])
-                        st.success("✅ 등록 완료!")
-                        st.session_state["rcpt_sub"] = "👀 조회"
-                        time.sleep(0.8)
-                        force_refresh_data()
-
-        elif st.session_state["rcpt_sub"] == "📝 수정" and not df_r.empty:
-            opts = ["선택"] + df_r.apply(lambda r: f"No.{safe_str(r.get('번호', ''))} | {safe_str(r.get('구매처', ''))} | {format_won(r.get('비용', 0))}", axis=1).tolist()
-            sel_idx = st.selectbox("수정 대상", range(len(opts)), format_func=lambda x: opts[x])
-            if sel_idx > 0:
-                target = df_r.iloc[sel_idx - 1]
-                with st.form(f"edit_rcpt_{current_year}"):
-                    e_d = st.date_input("날짜", parse_date_safe(target.get("날짜", ""))).strftime("%Y-%m-%d")
-                    e_v = st.text_input("구매처", value=safe_str(target.get("구매처", "")))
-                    e_dt = st.text_input("내용", value=safe_str(target.get("내용", "")))
-                    e_c = st.number_input("비용", value=parse_int_safe(target.get("비용", 0)), step=1000)
-                    e_m = st.text_input("비고", value=safe_str(target.get("비고", "")))
-                    e_p = photo_picker_with_camera("영수증 변경", "카메라로 영수증 다시 촬영", f"edit_rcpt_p_{current_year}")
-                    if st.form_submit_button("수정 저장"):
-                        p_url = safe_str(target.get("영수증사진", ""))
-                        if e_p:
-                            up_p = upload_photo(e_p, f"영수증_{e_v}")
-                            if up_p:
-                                p_url = up_p
-                        r_idx = int(target["sheet_row"])
-                        chunked_update(ws_r, [
-                            gspread.Cell(r_idx, 2, e_d),
-                            gspread.Cell(r_idx, 3, e_v),
-                            gspread.Cell(r_idx, 4, e_dt),
-                            gspread.Cell(r_idx, 5, format_won(e_c)),
-                            gspread.Cell(r_idx, 6, e_m),
-                            gspread.Cell(r_idx, 7, p_url),
-                        ])
-                        st.success("✅ 수정 완료!")
-                        st.session_state["rcpt_sub"] = "👀 조회"
-                        time.sleep(0.8)
-                        force_refresh_data()
-
-        elif st.session_state["rcpt_sub"] == "🚨 삭제" and not df_r.empty:
-            opts = ["선택"] + df_r.apply(lambda r: f"No.{safe_str(r.get('번호', ''))} | {safe_str(r.get('구매처', ''))} | {format_won(r.get('비용', 0))}", axis=1).tolist()
-            sel_idx = st.selectbox("삭제 대상", range(len(opts)), format_func=lambda x: opts[x], key="del_r")
-            if st.button("🚨 삭제 실행") and sel_idx > 0:
-                ws_r.delete_rows(int(df_r.iloc[sel_idx - 1]["sheet_row"]))
-                st.success("✅ 삭제 완료!")
-                st.session_state["rcpt_sub"] = "👀 조회"
-                time.sleep(0.8)
-                force_refresh_data()
-
-elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
-    if not st.session_state["chongmu_auth"]:
-        st.warning("🔒 총무 권한이 필요한 메뉴입니다.")
-        cpwd_dues = st.text_input("총무 전용 비밀번호", type="password", key="pwd_dues")
-        if st.button("인증", key="btn_auth_dues"):
-            if cpwd_dues == get_secret_safe("chongmu_password", "admin1234"):
-                st.session_state["chongmu_auth"] = True
-                st.rerun()
-            else:
-                st.error("❌ 비밀번호가 일치하지 않습니다.")
-    else:
-        st.subheader(f"💰 {current_year}년 교사 회비 장부")
-        total_in = df_in["입금액"].apply(parse_int_safe).sum() if not df_in.empty and "입금액" in df_in.columns else 0
-        total_out = df_out["지출액"].apply(parse_int_safe).sum() if not df_out.empty and "지출액" in df_out.columns else 0
-        balance = total_in - total_out
-
-        with st.container(border=True):
-            col_m1, col_m2, col_m3 = st.columns(3, gap="small")
-            col_m1.metric("🟢 누적 수입", format_won(total_in))
-            col_m2.metric("🔴 누적 지출", format_won(total_out))
-            col_m3.metric("💲 현재 잔액", format_won(balance))
+elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_user:
+    st.subheader(f"🧾 {current_year}년 비용집행관리")
+    if not df_r.empty:
+        df_r_calc = df_r.copy()
+        df_r_calc["날짜_dt"] = pd.to_datetime(df_r_calc["날짜"], errors="coerce")
+        df_r_calc["비용_num"] = df_r_calc["비용"].apply(parse_int_safe)
+        curr_m_start = datetime.date.today().replace(day=1)
+        monthly_cost = df_r_calc[df_r_calc["날짜_dt"].dt.date >= curr_m_start]["비용_num"].sum()
+        total_cost = df_r_calc["비용_num"].sum()
+        mc1, mc2 = st.columns(2, gap="small")
+        mc1.metric(f"{curr_m_start.month}월 집행액", format_won(monthly_cost))
+        mc2.metric("누적 집행액", format_won(total_cost))
         st.divider()
 
-        l_opts = ["👀 전체 조회", "➕ 등록", "📝 수정", "🚨 삭제"]
-        l_sub_val = st.radio("메뉴", l_opts, index=l_opts.index(st.session_state["dues_sub"]), horizontal=True, label_visibility="collapsed", key="dues_sub_radio")
-        if l_sub_val != st.session_state["dues_sub"]:
-            st.session_state["dues_sub"] = l_sub_val
+    r_opts = ["👀 조회", "➕ 등록", "📝 수정", "🚨 삭제"]
+    r_sub_val = st.radio("메뉴", r_opts, index=r_opts.index(st.session_state["rcpt_sub"]), horizontal=True, label_visibility="collapsed", key="rcpt_sub_radio")
+    if r_sub_val != st.session_state["rcpt_sub"]:
+        st.session_state["rcpt_sub"] = r_sub_val
+        st.rerun()
+
+    if st.session_state["rcpt_sub"] == "👀 조회" and not df_r.empty:
+        disp_r = df_r_calc[["번호", "날짜", "구매처", "내용", "비용_num", "비고"]].copy()
+        disp_r["비용"] = disp_r["비용_num"].apply(format_won)
+        st.dataframe(disp_r[["번호", "날짜", "구매처", "내용", "비용", "비고"]], use_container_width=True, hide_index=True)
+
+    elif st.session_state["rcpt_sub"] == "➕ 등록":
+        with st.form(f"new_rcpt_{current_year}"):
+            rc_date = st.date_input("날짜", datetime.date.today()).strftime("%Y-%m-%d")
+            rc_vendor = st.text_input("구매처")
+            rc_detail = st.text_input("내용")
+            rc_cost = st.number_input("비용 (원)", min_value=0, step=1000)
+            rc_memo = st.text_input("비고")
+            rc_photo = photo_picker_with_camera("영수증 사진", "카메라로 영수증 촬영", f"new_rcpt_p_{current_year}")
+            if st.form_submit_button("등록 완료", type="primary"):
+                if not rc_vendor.strip() or rc_cost == 0:
+                    st.error("구매처와 비용을 입력해주세요.")
+                else:
+                    p_url = upload_photo(rc_photo, f"영수증_{rc_vendor}") if rc_photo else ""
+                    ws_r.append_row([len(df_r) + 1 if not df_r.empty else 1, rc_date, rc_vendor, rc_detail, format_won(rc_cost), rc_memo, p_url])
+                    st.success("✅ 등록 완료!")
+                    st.session_state["rcpt_sub"] = "👀 조회"
+                    time.sleep(0.8)
+                    force_refresh_data()
+
+    elif st.session_state["rcpt_sub"] == "📝 수정" and not df_r.empty:
+        opts = ["선택"] + df_r.apply(lambda r: f"No.{safe_str(r.get('번호', ''))} | {safe_str(r.get('구매처', ''))} | {format_won(r.get('비용', 0))}", axis=1).tolist()
+        sel_idx = st.selectbox("수정 대상", range(len(opts)), format_func=lambda x: opts[x])
+        if sel_idx > 0:
+            target = df_r.iloc[sel_idx - 1]
+            with st.form(f"edit_rcpt_{current_year}"):
+                e_d = st.date_input("날짜", parse_date_safe(target.get("날짜", ""))).strftime("%Y-%m-%d")
+                e_v = st.text_input("구매처", value=safe_str(target.get("구매처", "")))
+                e_dt = st.text_input("내용", value=safe_str(target.get("내용", "")))
+                e_c = st.number_input("비용", value=parse_int_safe(target.get("비용", 0)), step=1000)
+                e_m = st.text_input("비고", value=safe_str(target.get("비고", "")))
+                e_p = photo_picker_with_camera("영수증 변경", "카메라로 영수증 다시 촬영", f"edit_rcpt_p_{current_year}")
+                if st.form_submit_button("수정 저장"):
+                    p_url = safe_str(target.get("영수증사진", ""))
+                    if e_p:
+                        up_p = upload_photo(e_p, f"영수증_{e_v}")
+                        if up_p:
+                            p_url = up_p
+                    r_idx = int(target["sheet_row"])
+                    chunked_update(ws_r, [
+                        gspread.Cell(r_idx, 2, e_d),
+                        gspread.Cell(r_idx, 3, e_v),
+                        gspread.Cell(r_idx, 4, e_dt),
+                        gspread.Cell(r_idx, 5, format_won(e_c)),
+                        gspread.Cell(r_idx, 6, e_m),
+                        gspread.Cell(r_idx, 7, p_url),
+                    ])
+                    st.success("✅ 수정 완료!")
+                    st.session_state["rcpt_sub"] = "👀 조회"
+                    time.sleep(0.8)
+                    force_refresh_data()
+
+    elif st.session_state["rcpt_sub"] == "🚨 삭제" and not df_r.empty:
+        opts = ["선택"] + df_r.apply(lambda r: f"No.{safe_str(r.get('번호', ''))} | {safe_str(r.get('구매처', ''))} | {format_won(r.get('비용', 0))}", axis=1).tolist()
+        sel_idx = st.selectbox("삭제 대상", range(len(opts)), format_func=lambda x: opts[x], key="del_r")
+        if st.button("🚨 삭제 실행") and sel_idx > 0:
+            ws_r.delete_rows(int(df_r.iloc[sel_idx - 1]["sheet_row"]))
+            st.success("✅ 삭제 완료!")
+            st.session_state["rcpt_sub"] = "👀 조회"
+            time.sleep(0.8)
+            force_refresh_data()
+
+elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and is_admin_user:
+    st.subheader(f"💰 {current_year}년 교사 회비 장부")
+    total_in = df_in["입금액"].apply(parse_int_safe).sum() if not df_in.empty and "입금액" in df_in.columns else 0
+    total_out = df_out["지출액"].apply(parse_int_safe).sum() if not df_out.empty and "지출액" in df_out.columns else 0
+    balance = total_in - total_out
+
+    with st.container(border=True):
+        col_m1, col_m2, col_m3 = st.columns(3, gap="small")
+        col_m1.metric("🟢 누적 수입", format_won(total_in))
+        col_m2.metric("🔴 누적 지출", format_won(total_out))
+        col_m3.metric("💲 현재 잔액", format_won(balance))
+    st.divider()
+
+    l_opts = ["👀 전체 조회", "➕ 등록", "📝 수정", "🚨 삭제"]
+    l_sub_val = st.radio("메뉴", l_opts, index=l_opts.index(st.session_state["dues_sub"]), horizontal=True, label_visibility="collapsed", key="dues_sub_radio")
+    if l_sub_val != st.session_state["dues_sub"]:
+        st.session_state["dues_sub"] = l_sub_val
+        st.rerun()
+
+    if st.session_state["dues_sub"] == "👀 전체 조회":
+        col_l1, col_l2 = st.columns(2, gap="small")
+        with col_l1:
+            st.markdown("##### 📥 수입 내역")
+            if not df_in.empty:
+                disp_in = df_in[["날짜", "입금자명", "입금액", "비고"]].copy()
+                disp_in["입금액"] = disp_in["입금액"].apply(format_won)
+                st.dataframe(disp_in, use_container_width=True, hide_index=True)
+        with col_l2:
+            st.markdown("##### 📤 지출 내역")
+            if not df_out.empty:
+                disp_out = df_out[["날짜", "내용", "지출액", "비고"]].copy()
+                disp_out["지출액"] = disp_out["지출액"].apply(format_won)
+                st.dataframe(disp_out, use_container_width=True, hide_index=True)
+
+    elif st.session_state["dues_sub"] == "➕ 등록":
+        reg_opts = ["📥 입금 등록", "📤 지출 등록"]
+        reg_sub_val = st.radio("등록 유형", reg_opts, index=reg_opts.index(st.session_state["dues_reg_sub"]), horizontal=True, key="dues_reg_sub_radio")
+        if reg_sub_val != st.session_state["dues_reg_sub"]:
+            st.session_state["dues_reg_sub"] = reg_sub_val
             st.rerun()
 
-        if st.session_state["dues_sub"] == "👀 전체 조회":
-            col_l1, col_l2 = st.columns(2, gap="small")
-            with col_l1:
-                st.markdown("##### 📥 수입 내역")
-                if not df_in.empty:
-                    disp_in = df_in[["날짜", "입금자명", "입금액", "비고"]].copy()
-                    disp_in["입금액"] = disp_in["입금액"].apply(format_won)
-                    st.dataframe(disp_in, use_container_width=True, hide_index=True)
-            with col_l2:
-                st.markdown("##### 📤 지출 내역")
-                if not df_out.empty:
-                    disp_out = df_out[["날짜", "내용", "지출액", "비고"]].copy()
-                    disp_out["지출액"] = disp_out["지출액"].apply(format_won)
-                    st.dataframe(disp_out, use_container_width=True, hide_index=True)
-
-        elif st.session_state["dues_sub"] == "➕ 등록":
-            reg_opts = ["📥 입금 등록", "📤 지출 등록"]
-            reg_sub_val = st.radio("등록 유형", reg_opts, index=reg_opts.index(st.session_state["dues_reg_sub"]), horizontal=True, key="dues_reg_sub_radio")
-            if reg_sub_val != st.session_state["dues_reg_sub"]:
-                st.session_state["dues_reg_sub"] = reg_sub_val
-                st.rerun()
-
-            if st.session_state["dues_reg_sub"] == "📥 입금 등록":
-                with st.form(f"new_in_{current_year}"):
-                    in_date = st.date_input("입금 일자", datetime.date.today()).strftime("%Y-%m-%d")
-                    in_name = st.text_input("입금자명")
-                    in_amount = st.number_input("입금액 (원)", min_value=0, step=1000)
-                    in_memo = st.text_input("비고")
-                    if st.form_submit_button("추가", type="primary"):
-                        ws_in.append_row([len(df_in) + 1 if not df_in.empty else 1, in_date, in_name, format_won(in_amount), in_memo])
-                        st.success("✅ 등록 완료!")
-                        st.session_state["dues_sub"] = "👀 전체 조회"
-                        time.sleep(0.8)
-                        force_refresh_data()
-            else:
-                with st.form(f"new_out_{current_year}"):
-                    out_date = st.date_input("지출 일자", datetime.date.today()).strftime("%Y-%m-%d")
-                    out_detail = st.text_input("내용")
-                    out_amount = st.number_input("지출액 (원)", min_value=0, step=1000)
-                    out_memo = st.text_input("비고")
-                    out_photo = photo_picker_with_camera("영수증 사진", "카메라로 회비 영수증 촬영", f"new_out_p_{current_year}")
-                    if st.form_submit_button("추가", type="primary"):
-                        p_url = upload_photo(out_photo, f"회비지출_{out_detail}") if out_photo else ""
-                        ws_out.append_row([len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail, format_won(out_amount), out_memo, p_url])
-                        st.success("✅ 등록 완료!")
-                        st.session_state["dues_sub"] = "👀 전체 조회"
-                        time.sleep(0.8)
-                        force_refresh_data()
-
-        elif st.session_state["dues_sub"] == "📝 수정":
-            e_type = st.radio("수정할 장부", ["입금 장부", "지출 장부"], horizontal=True)
-            if e_type == "입금 장부" and not df_in.empty:
-                opts = ["선택"] + df_in.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('입금자명', ''))} | {format_won(r.get('입금액', 0))}]", axis=1).tolist()
-                idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
-                if idx > 0:
-                    t = df_in.iloc[idx - 1]
-                    with st.form(f"edit_in_{current_year}"):
-                        e_d = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
-                        e_n = st.text_input("입금자명", value=safe_str(t.get("입금자명", "")))
-                        e_a = st.number_input("입금액", value=parse_int_safe(t.get("입금액", 0)), step=1000)
-                        e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
-                        if st.form_submit_button("저장"):
-                            r_idx = int(t["sheet_row"])
-                            chunked_update(ws_in, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_n), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m)])
-                            st.success("✅ 수정 완료!")
-                            st.session_state["dues_sub"] = "👀 전체 조회"
-                            time.sleep(0.8)
-                            force_refresh_data()
-            elif e_type == "지출 장부" and not df_out.empty:
-                opts = ["선택"] + df_out.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('내용', ''))} | {format_won(r.get('지출액', 0))}]", axis=1).tolist()
-                idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
-                if idx > 0:
-                    t = df_out.iloc[idx - 1]
-                    with st.form(f"edit_out_{current_year}"):
-                        e_d = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
-                        e_c = st.text_input("내용", value=safe_str(t.get("내용", "")))
-                        e_a = st.number_input("지출액", value=parse_int_safe(t.get("지출액", 0)), step=1000)
-                        e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
-                        e_p = photo_picker_with_camera("영수증 변경", "카메라로 회비 영수증 촬영", f"edit_out_p_{current_year}")
-                        if st.form_submit_button("저장"):
-                            p_url = safe_str(t.get("영수증사진", ""))
-                            if e_p:
-                                up_p = upload_photo(e_p, f"회비지출_{e_c}")
-                                if up_p:
-                                    p_url = up_p
-                            r_idx = int(t["sheet_row"])
-                            chunked_update(ws_out, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_c), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m), gspread.Cell(r_idx, 6, p_url)])
-                            st.success("✅ 수정 완료!")
-                            st.session_state["dues_sub"] = "👀 전체 조회"
-                            time.sleep(0.8)
-                            force_refresh_data()
-
-        elif st.session_state["dues_sub"] == "🚨 삭제":
-            d_type = st.radio("삭제 장부", ["입금 장부", "지출 장부"], horizontal=True)
-            if d_type == "입금 장부" and not df_in.empty:
-                opts = ["선택"] + df_in.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('입금자명', ''))} | {format_won(r.get('입금액', 0))}]", axis=1).tolist()
-                idx = st.selectbox("삭제 내역", range(len(opts)), format_func=lambda x: opts[x])
-                if st.button("🚨 삭제") and idx > 0:
-                    ws_in.delete_rows(int(df_in.iloc[idx - 1]["sheet_row"]))
-                    st.success("✅ 삭제됨!")
+        if st.session_state["dues_reg_sub"] == "📥 입금 등록":
+            with st.form(f"new_in_{current_year}"):
+                in_date = st.date_input("입금 일자", datetime.date.today()).strftime("%Y-%m-%d")
+                in_name = st.text_input("입금자명")
+                in_amount = st.number_input("입금액 (원)", min_value=0, step=1000)
+                in_memo = st.text_input("비고")
+                if st.form_submit_button("추가", type="primary"):
+                    ws_in.append_row([len(df_in) + 1 if not df_in.empty else 1, in_date, in_name, format_won(in_amount), in_memo])
+                    st.success("✅ 등록 완료!")
                     st.session_state["dues_sub"] = "👀 전체 조회"
                     time.sleep(0.8)
                     force_refresh_data()
-            elif d_type == "지출 장부" and not df_out.empty:
-                opts = ["선택"] + df_out.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('내용', ''))} | {format_won(r.get('지출액', 0))}]", axis=1).tolist()
-                idx = st.selectbox("삭제 내역", range(len(opts)), format_func=lambda x: opts[x])
-                if st.button("🚨 삭제") and idx > 0:
-                    ws_out.delete_rows(int(df_out.iloc[idx - 1]["sheet_row"]))
-                    st.success("✅ 삭제됨!")
+        else:
+            with st.form(f"new_out_{current_year}"):
+                out_date = st.date_input("지출 일자", datetime.date.today()).strftime("%Y-%m-%d")
+                out_detail = st.text_input("내용")
+                out_amount = st.number_input("지출액 (원)", min_value=0, step=1000)
+                out_memo = st.text_input("비고")
+                out_photo = photo_picker_with_camera("영수증 사진", "카메라로 회비 영수증 촬영", f"new_out_p_{current_year}")
+                if st.form_submit_button("추가", type="primary"):
+                    p_url = upload_photo(out_photo, f"회비지출_{out_detail}") if out_photo else ""
+                    ws_out.append_row([len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail, format_won(out_amount), out_memo, p_url])
+                    st.success("✅ 등록 완료!")
                     st.session_state["dues_sub"] = "👀 전체 조회"
                     time.sleep(0.8)
                     force_refresh_data()
+
+    elif st.session_state["dues_sub"] == "📝 수정":
+        e_type = st.radio("수정할 장부", ["입금 장부", "지출 장부"], horizontal=True)
+        if e_type == "입금 장부" and not df_in.empty:
+            opts = ["선택"] + df_in.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('입금자명', ''))} | {format_won(r.get('입금액', 0))}]", axis=1).tolist()
+            idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
+            if idx > 0:
+                t = df_in.iloc[idx - 1]
+                with st.form(f"edit_in_{current_year}"):
+                    e_d = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
+                    e_n = st.text_input("입금자명", value=safe_str(t.get("입금자명", "")))
+                    e_a = st.number_input("입금액", value=parse_int_safe(t.get("입금액", 0)), step=1000)
+                    e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
+                    if st.form_submit_button("저장"):
+                        r_idx = int(t["sheet_row"])
+                        chunked_update(ws_in, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_n), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m)])
+                        st.success("✅ 수정 완료!")
+                        st.session_state["dues_sub"] = "👀 전체 조회"
+                        time.sleep(0.8)
+                        force_refresh_data()
+        elif e_type == "지출 장부" and not df_out.empty:
+            opts = ["선택"] + df_out.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('내용', ''))} | {format_won(r.get('지출액', 0))}]", axis=1).tolist()
+            idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
+            if idx > 0:
+                t = df_out.iloc[idx - 1]
+                with st.form(f"edit_out_{current_year}"):
+                    e_d = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
+                    e_c = st.text_input("내용", value=safe_str(t.get("내용", "")))
+                    e_a = st.number_input("지출액", value=parse_int_safe(t.get("지출액", 0)), step=1000)
+                    e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
+                    e_p = photo_picker_with_camera("영수증 변경", "카메라로 회비 영수증 촬영", f"edit_out_p_{current_year}")
+                    if st.form_submit_button("저장"):
+                        p_url = safe_str(t.get("영수증사진", ""))
+                        if e_p:
+                            up_p = upload_photo(e_p, f"회비지출_{e_c}")
+                            if up_p:
+                                p_url = up_p
+                        r_idx = int(t["sheet_row"])
+                        chunked_update(ws_out, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_c), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m), gspread.Cell(r_idx, 6, p_url)])
+                        st.success("✅ 수정 완료!")
+                        st.session_state["dues_sub"] = "👀 전체 조회"
+                        time.sleep(0.8)
+                        force_refresh_data()
+
+    elif st.session_state["dues_sub"] == "🚨 삭제":
+        d_type = st.radio("삭제 장부", ["입금 장부", "지출 장부"], horizontal=True)
+        if d_type == "입금 장부" and not df_in.empty:
+            opts = ["선택"] + df_in.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('입금자명', ''))} | {format_won(r.get('입금액', 0))}]", axis=1).tolist()
+            idx = st.selectbox("삭제 내역", range(len(opts)), format_func=lambda x: opts[x])
+            if st.button("🚨 삭제") and idx > 0:
+                ws_in.delete_rows(int(df_in.iloc[idx - 1]["sheet_row"]))
+                st.success("✅ 삭제됨!")
+                st.session_state["dues_sub"] = "👀 전체 조회"
+                time.sleep(0.8)
+                force_refresh_data()
+        elif d_type == "지출 장부" and not df_out.empty:
+            opts = ["선택"] + df_out.apply(lambda r: f"[{safe_str(r.get('날짜', ''))} | {safe_str(r.get('내용', ''))} | {format_won(r.get('지출액', 0))}]", axis=1).tolist()
+            idx = st.selectbox("삭제 내역", range(len(opts)), format_func=lambda x: opts[x])
+            if st.button("🚨 삭제") and idx > 0:
+                ws_out.delete_rows(int(df_out.iloc[idx - 1]["sheet_row"]))
+                st.success("✅ 삭제됨!")
+                st.session_state["dues_sub"] = "👀 전체 조회"
+                time.sleep(0.8)
+                force_refresh_data()
