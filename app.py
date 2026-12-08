@@ -39,10 +39,17 @@ YEAR_CONFIG = {
     },
 }
 
-ROLE_OPTIONS = ["학생", "목사님", "전도사님", "선생님"]
+ROLE_OPTIONS = ["학생", "선생님", "목사님", "전도사님"]
 INACTIVE_REASONS = ["이사", "졸업", "안나옴", "기타"]
 INACTIVE_STATUS_ALL = set(INACTIVE_REASONS + ["비활성", "타교회"])
-GUBUN_OPTIONS = ["학생", "새친구", "목사님", "전도사님", "선생님", "이사", "졸업", "안나옴", "기타"]
+GUBUN_OPTIONS = ["학생", "새친구", "선생님", "목사님", "전도사님", "이사", "졸업", "안나옴", "기타"]
+
+DEFAULT_CLASS_TEMPLATES = [
+    "1학년", "2학년", "3학년",
+    "1-1", "1-2", "1-3", "1-4",
+    "2-1", "2-2", "2-3", "2-4",
+    "3-1", "3-2", "3-3", "3-4",
+]
 
 ROSTER_2027_HEADERS = [
     "학생ID", "학년(담임)", "이름", "사진", "생년월일", "구분",
@@ -60,7 +67,7 @@ if "base_font_size" not in st.session_state:
 if "authenticated" not in st.session_state:
     st.session_state["authenticated"] = False
 if "user_role_level" not in st.session_state:
-    st.session_state["user_role_level"] = "guest"  # "admin" | "user"
+    st.session_state["user_role_level"] = "guest"
 if "current_menu" not in st.session_state:
     st.session_state["current_menu"] = "🏫 반"
 if "last_sync_time" not in st.session_state:
@@ -186,7 +193,6 @@ st.markdown(f"""
         z-index: 999999;
     }}
 
-    /* 빈 공간을 줄인 컴팩트 가로형 카드 */
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) {{
         padding: 8px 10px !important;
         border-radius: 12px !important;
@@ -199,9 +205,9 @@ st.markdown(f"""
         border-color: #0366d6 !important;
     }}
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) button {{
-        min-height: 36px !important;
-        padding: 2px 10px !important;
-        font-size: 0.88rem !important;
+        min-height: 38px !important;
+        padding: 2px 8px !important;
+        font-size: 1.05rem !important;
     }}
 
     .member-photo-col {{
@@ -338,7 +344,7 @@ if not GOOGLE_PROXY_URL:
     st.stop()
 
 # ==========================================
-# 3. 공통 유틸리티 및 구분/비활성/카메라 업로드 함수
+# 3. 공통 유틸리티 및 업로드/분류 함수
 # ==========================================
 def switch_menu_callback(menu_name, class_filter=None):
     if menu_name in FINANCE_MENUS and not is_admin_user:
@@ -417,7 +423,7 @@ def normalize_role_label(row) -> str:
     if "교역자" in g:
         return "교역자"
     if g in ["선생님", "교사"]:
-        return "선생님" if g == "선생님" else "교사"
+        return "선생님"
 
     if g in ["학생", "새친구", "일반"] or is_inactive_row(row):
         if any(k in c for k in ["목사님", "목사"]):
@@ -537,19 +543,15 @@ def clean_person_name_for_match(name: str) -> str:
     n = re.sub(r"\([^)]*\)", "", safe_str(name))
     return re.sub(r"\s+", "", n)
 
-def photo_picker_with_camera(label_upload: str, label_camera: str, key_prefix: str):
-    mode = st.radio(
-        f"{label_upload} 방식",
-        ["📁 파일/갤러리", "📷 카메라 촬영"],
-        horizontal=True,
-        key=f"{key_prefix}_mode",
-    )
-    if mode == "📷 카메라 촬영":
-        return st.camera_input(label_camera, key=f"{key_prefix}_cam")
-    return st.file_uploader(label_upload, type=["png", "jpg", "jpeg", "webp"], key=f"{key_prefix}_up")
+def resolve_media_source(uploaded_file, camera_file):
+    """카메라 촬영 파일 또는 앨범/파일 선택 파일을 중복 없이 하나로 선택"""
+    if camera_file is not None:
+        return camera_file
+    return uploaded_file
 
 def upload_photo(file, name):
-    if not file:
+    """모바일 카메라 및 앨범 사진 업로드 안정화 (압축 + 재시도 + 메모리 정리)"""
+    if file is None:
         return ""
     img = None
     buf = None
@@ -557,11 +559,10 @@ def upload_photo(file, name):
     b64 = None
     payload = None
     try:
-        orig_name = safe_str(getattr(file, "name", "")) or "camera_photo.jpg"
-        st.toast(f"⏳ '{orig_name}' 업로드 준비 중...", icon="☁️")
+        orig_name = safe_str(getattr(file, "name", "")) or "photo.jpg"
         raw_bytes = file.getvalue()
-        if not raw_bytes:
-            st.error(f"❌ '{orig_name}' 파일이 비어 있습니다. 다시 촬영하거나 선택해주세요.")
+        if not raw_bytes or len(raw_bytes) < 16:
+            st.error(f"❌ '{orig_name}' 이미지 데이터를 읽지 못했습니다. 다시 촬영하거나 선택해주세요.")
             return ""
 
         orig_ext = "." + orig_name.split(".")[-1].strip().lower() if "." in orig_name else ".jpg"
@@ -572,7 +573,9 @@ def upload_photo(file, name):
         file_data = raw_bytes
         del raw_bytes
 
-        if any(ext in orig_ext for ext in [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]) or safe_mime_type.startswith("image/"):
+        is_vid = safe_mime_type.startswith("video/") or any(ext in orig_ext for ext in [".mp4", ".mov", ".m4v", ".webm"])
+
+        if not is_vid:
             try:
                 from PIL import Image, ImageOps
                 img = Image.open(io.BytesIO(file_data))
@@ -582,14 +585,16 @@ def upload_photo(file, name):
                     pass
                 if img.mode != "RGB":
                     img = img.convert("RGB")
-                img.thumbnail((960, 960))
+                img.thumbnail((800, 800))
                 buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=82, optimize=True)
+                img.save(buf, format="JPEG", quality=78, optimize=True)
                 file_data = buf.getvalue()
                 safe_mime_type = "image/jpeg"
                 final_filename = final_filename.rsplit(".", 1)[0] + ".jpg"
             except Exception:
-                pass
+                # PIL로 못 열더라도 원본 바이트를 그대로 전송 시도
+                if not safe_mime_type.startswith("image/"):
+                    safe_mime_type = "image/jpeg"
             finally:
                 if img is not None:
                     try:
@@ -630,25 +635,25 @@ def upload_photo(file, name):
                         res_json = res.json()
                         url = safe_str(res_json.get("fileUrl", ""))
                         if url:
-                            if safe_mime_type.startswith("video/") and "vid=1" not in url:
+                            if is_vid and "vid=1" not in url:
                                 url += "&vid=1" if "?" in url else "?vid=1"
-                            st.toast(f"✅ '{orig_name}' 업로드 완료!", icon="🎉")
+                            st.toast(f"✅ '{orig_name}' 첨부 완료!", icon="🎉")
                             res_url = url
                             break
-                        last_err = f"응답에 fileUrl이 없습니다 ({res.text[:80]})"
+                        last_err = f"fileUrl 없음 ({res.text[:80]})"
                     except Exception:
-                        last_err = f"응답 형식 오류 ({res.text[:80]})"
+                        last_err = f"응답 파싱 오류 ({res.text[:80]})"
                 else:
-                    last_err = f"서버 응답 코드 {res.status_code}"
+                    last_err = f"HTTP {res.status_code}"
             except Exception as req_err:
                 last_err = str(req_err)
-            time.sleep(1.2)
+            time.sleep(1.0)
 
         if not res_url:
             st.error(f"❌ '{orig_name}' 업로드 실패: {last_err}")
         return res_url
     except Exception as e:
-        st.error(f"❌ 업로드 처리 오류: {str(e)}")
+        st.error(f"❌ 업로드 오류: {str(e)}")
         return ""
     finally:
         for obj in [img, buf, file_data, b64, payload]:
@@ -866,7 +871,7 @@ req_cols = [
 available_cols = [c for c in req_cols if c in df.columns]
 
 base_class_choices = sorted(
-    list({safe_str(c) for c in df[class_col].dropna() if safe_str(c)} | {"1학년", "2학년", "3학년", "1-1", "1-2", "1-3", "2-1", "2-2", "2-3", "3-1", "3-2", "3-3"}),
+    list({safe_str(c) for c in df[class_col].dropna() if safe_str(c)} | set(DEFAULT_CLASS_TEMPLATES)),
     key=class_sort_key,
 )
 
@@ -897,7 +902,7 @@ for cd in custom_dates_list:
 extended_weeks_list = weeks_list + sorted(custom_dates_list, reverse=True) + ["✏️ 직접 입력 (새 날짜)"]
 
 # ==========================================
-# 6. 다이얼로그 (주보 / 인원 상세·비활성화·카메라 수정)
+# 6. 다이얼로그 (주보 / 인원 상세·수정·삭제)
 # ==========================================
 @st.dialog("📖 주보 보기", width="large")
 def view_bulletin_dialog(w_str, d_str, row_data):
@@ -928,19 +933,27 @@ def manage_bulletin_dialog(w_str, d_str):
 
     with st.form(f"bulletin_form_{current_year}_{w_str}"):
         memo = st.text_input("📝 비고", value=safe_str(existing_data.iloc[0].get("비고", "")) if not existing_data.empty else "")
-        img1 = photo_picker_with_camera("📷 주보 앞면 (1쪽)", "카메라로 주보 앞면 촬영", f"bul1_{current_year}_{w_str}")
-        img2 = photo_picker_with_camera("📷 주보 뒷면 (2쪽)", "카메라로 주보 뒷면 촬영", f"bul2_{current_year}_{w_str}")
+        u1, c1_cam = st.columns(2, gap="small")
+        f_img1 = u1.file_uploader("앞면 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key=f"b1_f_{w_str}")
+        cam_img1 = c1_cam.camera_input("앞면 카메라", key=f"b1_c_{w_str}")
+
+        u2, c2_cam = st.columns(2, gap="small")
+        f_img2 = u2.file_uploader("뒷면 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key=f"b2_f_{w_str}")
+        cam_img2 = c2_cam.camera_input("뒷면 카메라", key=f"b2_c_{w_str}")
+
+        sel_img1 = resolve_media_source(f_img1, cam_img1)
+        sel_img2 = resolve_media_source(f_img2, cam_img2)
 
         if st.form_submit_button("💾 주보 저장", type="primary", use_container_width=True):
             with st.spinner("저장 중..."):
                 url1 = old_img1
-                if img1:
-                    up1 = upload_photo(img1, f"{current_year}_주보_{w_str}_1")
+                if sel_img1:
+                    up1 = upload_photo(sel_img1, f"{current_year}_주보_{w_str}_1")
                     if up1:
                         url1 = up1
                 url2 = old_img2
-                if img2:
-                    up2 = upload_photo(img2, f"{current_year}_주보_{w_str}_2")
+                if sel_img2:
+                    up2 = upload_photo(sel_img2, f"{current_year}_주보_{w_str}_2")
                     if up2:
                         url2 = up2
                 now_str = str(datetime.datetime.now())
@@ -966,9 +979,9 @@ def manage_bulletin_dialog(w_str, d_str):
         time.sleep(0.8)
         force_refresh_data()
 
-@st.dialog("👤 인원 정보 상세 / 수정")
+@st.dialog("👤 인원 정보 상세 / 수정 / 삭제")
 def edit_student_dialog(target_dict):
-    tab_info, tab_edit = st.tabs(["📄 정보 보기", "✏️ 내역 수정"])
+    tab_info, tab_edit, tab_del = st.tabs(["📄 정보", "✏️ 수정", "🗑️ 삭제"])
     with tab_info:
         col_i, col_f = st.columns([1, 2], gap="small")
         clean_p_url = normalize_media_url(target_dict.get("사진", ""))
@@ -1003,7 +1016,7 @@ def edit_student_dialog(target_dict):
         is_already_inact = is_inactive_row(target_dict)
         cur_inact_reason = get_inactive_display_text(target_dict)
 
-        gubun_choices = ["학생", "새친구", "목사님", "전도사님", "선생님", "비활성화 (직접입력)"]
+        gubun_choices = ["학생", "새친구", "선생님", "목사님", "전도사님", "비활성화 (직접입력)"]
         g_idx = 5 if is_already_inact else (gubun_choices.index(cur_gubun) if cur_gubun in gubun_choices else 0)
 
         with st.form("modal_edit_form"):
@@ -1032,7 +1045,11 @@ def edit_student_dialog(target_dict):
             e_addr = st.text_input("주소", value=safe_str(target_dict.get("주소", "")))
             e_memo1 = st.text_area("비고1", value=get_memo1(target_dict))
             e_memo2 = st.text_area("비고2 (특이사항)", value=get_memo2(target_dict))
-            e_photo = photo_picker_with_camera("사진 변경", "카메라로 프로필 사진 촬영", "edit_m_photo")
+
+            p_col1, p_col2 = st.columns(2, gap="small")
+            f_photo = p_col1.file_uploader("사진 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key="edit_m_f")
+            cam_photo = p_col2.camera_input("카메라로 촬영", key="edit_m_c")
+            e_photo = resolve_media_source(f_photo, cam_photo)
 
             if st.form_submit_button("💾 저장", type="primary", use_container_width=True):
                 with st.spinner("저장 중..."):
@@ -1095,6 +1112,18 @@ def edit_student_dialog(target_dict):
                     time.sleep(0.8)
                     force_refresh_data()
 
+    with tab_del:
+        t_name = safe_str(target_dict.get("이름", ""))
+        t_class = safe_str(target_dict.get(class_col, ""))
+        st.warning(f"⚠️ **'{t_name}' ({t_class})** 님을 교적부에서 영구 삭제합니다. (단순 미출석·이사는 '수정' 탭에서 비활성화를 권장합니다.)")
+        confirm_del = st.checkbox("위 인원을 교적부에서 삭제하는 것에 동의합니다.", key=f"chk_del_{target_dict['sheet_row']}")
+        if st.button("🗑️ 인원 완전 삭제", type="primary", disabled=not confirm_del, use_container_width=True):
+            with st.spinner("삭제 중..."):
+                ws.delete_rows(int(target_dict["sheet_row"]))
+            st.success("✅ 삭제 완료!")
+            time.sleep(0.8)
+            force_refresh_data()
+
 # ==========================================
 # 7. 메인 화면 렌더링 (접속 연도 및 권한 표시)
 # ==========================================
@@ -1133,13 +1162,13 @@ if st.session_state["current_menu"] == "🏫 반":
     sel_class_view = fc2.selectbox("반 선택", class_filter_opts)
     show_inactive_class = fc3.toggle("비활성 인원 표시", value=True)
 
-    with st.expander("🛠️ 반편성 선택입력 / 일괄 변경"):
-        st.caption("반 편성이 확정되면 대상 인원을 고른 뒤 학년(담임)을 한 번에 지정할 수 있습니다.")
+    with st.expander("🛠️ 반편성 선택입력 / 일괄 변경 (1~4반 지원)"):
+        st.caption("반 편성이 확정되면 대상 인원을 고른 뒤 반(1-1~1-4, 2-1~2-4, 3-1~3-4 등)을 한 번에 지정할 수 있습니다.")
         all_names_opts = df.apply(lambda r: f"[{safe_str(r.get(class_col, ''))}] {safe_str(r.get('이름', ''))} ({r['role_label']}) (행:{r['sheet_row']})", axis=1).tolist()
         selected_targets = st.multiselect("대상 선택", all_names_opts)
         bc1, bc2 = st.columns([2, 2], gap="small")
         target_class_choice = bc1.selectbox("배정 반 선택", base_class_choices + ["✏️ 직접 입력"])
-        new_class_text = bc2.text_input("새 반/담임 입력", placeholder="예: 1-1 (홍길동)")
+        new_class_text = bc2.text_input("새 반/담임 입력", placeholder="예: 1-4 (홍길동)")
         final_target_class = new_class_text.strip() if target_class_choice == "✏️ 직접 입력" else target_class_choice
 
         if st.button("📌 선택 인원 반편성 적용", type="primary"):
@@ -1224,9 +1253,9 @@ if st.session_state["current_menu"] == "🏫 반":
                                     st.markdown(f"<div class='member-photo-col'>{avatar_html}{under_photo_html}</div>", unsafe_allow_html=True)
 
                                 with c_body:
-                                    b_left, b_act = st.columns([3.8, 1.3], gap="small")
+                                    b_left, b_act = st.columns([4.1, 1.0], gap="small")
                                     b_left.markdown(f"<div class='member-name-wrap'>{name_html}{role_tag}</div>", unsafe_allow_html=True)
-                                    if b_act.button("상세", key=f"btn_dtl_{current_year}_{r['sheet_row']}", use_container_width=True):
+                                    if b_act.button("✏️", key=f"btn_dtl_{current_year}_{r['sheet_row']}", help="수정 및 상세", use_container_width=True):
                                         edit_student_dialog(r.to_dict())
 
             with st.expander(f"➕ '{c_name}' 새친구 빠른 추가"):
@@ -1452,26 +1481,31 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
         st.dataframe(df[available_cols], use_container_width=True, hide_index=True)
 
     elif st.session_state["m_sub"] == "➕ 인원추가":
+        st.markdown("##### ✨ 새 인원 / 선생님 간편 등록")
         with st.form(f"add_new_{current_year}"):
             col1, col2 = st.columns(2, gap="small")
-            n_name = col1.text_input("이름 (필수)")
-            n_class_sel = col1.selectbox("학년(담임) 선택", base_class_choices + ["✏️ 직접 입력"])
-            n_class_custom = col1.text_input("학년(담임) 직접 입력", placeholder="예: 1-1 (담임명)")
-            n_class = n_class_custom.strip() if n_class_sel == "✏️ 직접 입력" else n_class_sel
+            n_name = col1.text_input("이름 (필수)", placeholder="예: 홍길동")
+            gubun_choices_add = ["학생", "새친구", "선생님", "목사님", "전도사님", "비활성화 (직접입력)"]
+            n_gubun_sel = col2.selectbox("구분 선택", gubun_choices_add, index=0)
 
-            gubun_choices_add = ["학생", "새친구", "목사님", "전도사님", "선생님", "비활성화 (직접입력)"]
-            n_gubun_sel = col2.selectbox("구분 / 비활성화", gubun_choices_add, index=1)
-            n_inact_direct = col2.text_input("비활성화 사유 직접 입력", placeholder="비활성화 시 사유 입력")
+            n_class_sel = col1.selectbox("반/학년 선택 (1~4반 포함)", base_class_choices + ["✏️ 직접 입력"])
+            n_class_custom = col2.text_input("반/담임·직책 직접 입력", placeholder="선생님 예: 1-4 담임, 부장, 총무, 회계")
+            n_class = n_class_custom.strip() if (n_class_sel == "✏️ 직접 입력" or (n_gubun_sel == "선생님" and n_class_custom.strip())) else n_class_sel
 
+            n_inact_direct = st.text_input("비활성화 사유 직접 입력 (비활성화 선택 시)", placeholder="예: 이사, 졸업, 안나옴")
             n_reg = col1.date_input("등록일자", value=datetime.date.today()).strftime("%Y-%m-%d")
-            n_school = col2.text_input("학교")
+            n_school = col2.text_input("학교/소속")
             n_memo1 = st.text_input("비고1")
             n_memo2 = st.text_area("비고2 (특이사항)")
-            n_photo = photo_picker_with_camera("사진 첨부", "카메라로 사진 촬영", f"add_m_photo_{current_year}")
 
-            if st.form_submit_button("✨ 등록하기", type="primary"):
+            u_col, c_col = st.columns(2, gap="small")
+            f_photo = u_col.file_uploader("사진 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key=f"add_m_f_{current_year}")
+            cam_photo = c_col.camera_input("카메라로 촬영", key=f"add_m_c_{current_year}")
+            n_photo = resolve_media_source(f_photo, cam_photo)
+
+            if st.form_submit_button("✨ 등록하기", type="primary", use_container_width=True):
                 if not n_name.strip() or not n_class:
-                    st.error("이름과 학년(담임)을 입력해주세요.")
+                    st.error("이름과 반/학년(또는 담임·직책)을 입력해주세요.")
                 else:
                     p_url = upload_photo(n_photo, n_name) if n_photo else ""
                     if not p_url:
@@ -1713,8 +1747,9 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
             a_t = st.text_input("행사명 (필수)")
             a_c = st.text_area("내용")
             a_n = st.text_input("공지사항")
-            a_f = st.file_uploader("사진/동영상 파일 선택 (최대 15개)", accept_multiple_files=True, type=["png", "jpg", "jpeg", "webp", "mp4", "mov"])
-            a_cam = st.camera_input("📷 카메라로 바로 사진 촬영 (1장 추가)")
+            f_col, c_col = st.columns(2, gap="small")
+            a_f = f_col.file_uploader("사진/동영상 파일 (최대 15개)", accept_multiple_files=True, type=["png", "jpg", "jpeg", "webp", "mp4", "mov"], key=f"new_e_f_{current_year}")
+            a_cam = c_col.camera_input("카메라로 바로 촬영", key=f"new_e_c_{current_year}")
             if st.form_submit_button("저장", type="primary"):
                 if not a_t.strip():
                     st.error("행사명을 입력해주세요.")
@@ -1765,8 +1800,9 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                 e_t = st.text_input("행사명", value=safe_str(t_event.get("활동명", "")))
                 e_c = st.text_area("내용", value=safe_str(t_event.get("세부내용", "")))
                 e_n = st.text_input("공지", value=safe_str(t_event.get("공지사항", "")))
-                bulk_files = st.file_uploader("➕ 새 사진/영상 추가", accept_multiple_files=True, type=["png", "jpg", "jpeg", "webp", "mp4", "mov"])
-                e_cam = st.camera_input("📷 카메라로 바로 사진 촬영 추가")
+                f_col, c_col = st.columns(2, gap="small")
+                bulk_files = f_col.file_uploader("➕ 사진/영상 파일 추가", accept_multiple_files=True, type=["png", "jpg", "jpeg", "webp", "mp4", "mov"], key=f"ed_e_f_{t_row_id}")
+                e_cam = c_col.camera_input("카메라로 촬영 추가", key=f"ed_e_c_{t_row_id}")
                 if st.form_submit_button("📝 저장", type="primary", use_container_width=True):
                     with st.spinner("저장 중..."):
                         final_urls = [get_photo_url_safe(t_event, i) for i in range(1, 16)]
@@ -1918,7 +1954,10 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
             rc_detail = st.text_input("내용")
             rc_cost = st.number_input("비용 (원)", min_value=0, step=1000)
             rc_memo = st.text_input("비고")
-            rc_photo = photo_picker_with_camera("영수증 사진", "카메라로 영수증 촬영", f"new_rcpt_p_{current_year}")
+            f_col, c_col = st.columns(2, gap="small")
+            rc_f = f_col.file_uploader("영수증 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key=f"new_rcpt_f_{current_year}")
+            rc_c = c_col.camera_input("카메라로 영수증 촬영", key=f"new_rcpt_c_{current_year}")
+            rc_photo = resolve_media_source(rc_f, rc_c)
             if st.form_submit_button("등록 완료", type="primary"):
                 if not rc_vendor.strip() or rc_cost == 0:
                     st.error("구매처와 비용을 입력해주세요.")
@@ -1941,7 +1980,10 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                 e_dt = st.text_input("내용", value=safe_str(target.get("내용", "")))
                 e_c = st.number_input("비용", value=parse_int_safe(target.get("비용", 0)), step=1000)
                 e_m = st.text_input("비고", value=safe_str(target.get("비고", "")))
-                e_p = photo_picker_with_camera("영수증 변경", "카메라로 영수증 다시 촬영", f"edit_rcpt_p_{current_year}")
+                f_col, c_col = st.columns(2, gap="small")
+                e_pf = f_col.file_uploader("영수증 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key=f"ed_rcpt_f_{current_year}")
+                e_pc = c_col.camera_input("카메라로 촬영", key=f"ed_rcpt_c_{current_year}")
+                e_p = resolve_media_source(e_pf, e_pc)
                 if st.form_submit_button("수정 저장"):
                     p_url = safe_str(target.get("영수증사진", ""))
                     if e_p:
@@ -2031,7 +2073,10 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                 out_detail = st.text_input("내용")
                 out_amount = st.number_input("지출액 (원)", min_value=0, step=1000)
                 out_memo = st.text_input("비고")
-                out_photo = photo_picker_with_camera("영수증 사진", "카메라로 회비 영수증 촬영", f"new_out_p_{current_year}")
+                f_col, c_col = st.columns(2, gap="small")
+                out_f = f_col.file_uploader("영수증 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key=f"new_out_f_{current_year}")
+                out_c = c_col.camera_input("카메라로 촬영", key=f"new_out_c_{current_year}")
+                out_photo = resolve_media_source(out_f, out_c)
                 if st.form_submit_button("추가", type="primary"):
                     p_url = upload_photo(out_photo, f"회비지출_{out_detail}") if out_photo else ""
                     ws_out.append_row([len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail, format_won(out_amount), out_memo, p_url])
@@ -2069,7 +2114,10 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                     e_c = st.text_input("내용", value=safe_str(t.get("내용", "")))
                     e_a = st.number_input("지출액", value=parse_int_safe(t.get("지출액", 0)), step=1000)
                     e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
-                    e_p = photo_picker_with_camera("영수증 변경", "카메라로 회비 영수증 촬영", f"edit_out_p_{current_year}")
+                    f_col, c_col = st.columns(2, gap="small")
+                    e_pf = f_col.file_uploader("영수증 파일/앨범", type=["png", "jpg", "jpeg", "webp"], key=f"ed_out_f_{current_year}")
+                    e_pc = c_col.camera_input("카메라로 촬영", key=f"ed_out_c_{current_year}")
+                    e_p = resolve_media_source(e_pf, e_pc)
                     if st.form_submit_button("저장"):
                         p_url = safe_str(t.get("영수증사진", ""))
                         if e_p:
