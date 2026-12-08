@@ -12,16 +12,61 @@ import io
 import gc
 
 # ==========================================
-# 1. 전역 설정 및 글로벌 상태 초기화
+# 1. 전역 설정 및 연도별 시트 매핑
 # ==========================================
-st.set_page_config(page_title="27년 슈팅스타 통합관리 V2.0", page_icon="🌱", layout="wide")
+st.set_page_config(page_title="슈팅스타 통합관리 V2.0 (2026/2027)", page_icon="🌱", layout="wide")
 
-# ✅ 2027년 새 스프레드시트 ID (A안: 새 시트 생성 후 ID 교체)
-SHEET_ID_2027 = st.secrets.get("SHEET_ID_2027", "Y1F9AGqp9vc6HDl9F-4X-sInmL0_shZWsn9NDpaAFecNw")
-start_date = datetime.date(2027, 1, 3)  # 2027년 첫 주일 (1주 기준)
+# ✅ 연도별 구글 스프레드시트 ID 및 첫 주일(1주 기준일) 설정
+YEAR_CONFIG = {
+    "2026": {
+        "label": "2026년",
+        "sheet_id": "1UfoeHFWPoJ3bnkjLJyIwEIURyeKa82i7SrMXK35tq3Q",
+        "start_date": datetime.date(2026, 1, 4),
+    },
+    "2027": {
+        "label": "2027년",
+        "sheet_id": "1F9AGqp9vc6HDl9F-4X-sInmL0_shZWsn9NDpaAFecNw",
+        "start_date": datetime.date(2027, 1, 3),
+    },
+}
 
+if "selected_year" not in st.session_state:
+    st.session_state["selected_year"] = "2027"
+
+def select_year_callback(year_str: str):
+    if st.session_state.get("selected_year") != year_str:
+        st.session_state["selected_year"] = year_str
+        st.session_state["last_sync_time"] = datetime.datetime.now().strftime("%H:%M:%S")
+        st.cache_data.clear()
+
+def render_year_switcher(prefix: str = ""):
+    cur_y = st.session_state["selected_year"]
+    c26, c27 = st.columns(2, gap="small")
+    c26.button(
+        "📅 2026년 접속",
+        key=f"{prefix}_btn_2026",
+        use_container_width=True,
+        type="primary" if cur_y == "2026" else "secondary",
+        on_click=select_year_callback,
+        args=("2026",),
+    )
+    c27.button(
+        "🌱 2027년 접속",
+        key=f"{prefix}_btn_2027",
+        use_container_width=True,
+        type="primary" if cur_y == "2027" else "secondary",
+        on_click=select_year_callback,
+        args=("2027",),
+    )
+
+current_year = st.session_state["selected_year"]
+ACTIVE_SHEET_ID = YEAR_CONFIG[current_year]["sheet_id"]
+start_date = YEAR_CONFIG[current_year]["start_date"]
+
+# 우측 하단 고정형 "맨 위로" 버튼
 st.markdown('<div id="top-anchor"></div><a href="#top-anchor" class="fab-button">⬆ 맨 위로</a>', unsafe_allow_html=True)
 
+# 모바일 화면 확대/축소 허용 및 최적화
 st.html(
     """
     <script>
@@ -44,8 +89,8 @@ ALL_STATUS_OPTS = ["일반", "새친구", "교사", "교역자", "전도사", "�
 
 if "base_font_size" not in st.session_state: st.session_state["base_font_size"] = 16
 if "authenticated" not in st.session_state: st.session_state["authenticated"] = False
-if "privacy_mode" not in st.session_state: st.session_state["privacy_mode"] = True
-if "chongmu_auth" not in st.session_state: st.session_state["chongmu_auth"] = False
+if 'privacy_mode' not in st.session_state: st.session_state['privacy_mode'] = True
+if 'chongmu_auth' not in st.session_state: st.session_state['chongmu_auth'] = False
 if "current_menu" not in st.session_state: st.session_state["current_menu"] = "🏫 반"
 if "last_sync_time" not in st.session_state: st.session_state["last_sync_time"] = datetime.datetime.now().strftime("%H:%M:%S")
 
@@ -104,14 +149,15 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# 2. 로그인 제어
+# 2. 로그인 제어 (로그인 화면에서도 연도 선택 가능)
 # ==========================================
 if not st.session_state["authenticated"]:
     col1, col2, col3 = st.columns([1, 2, 1], gap="small")
     with col2:
         with st.container(border=True):
-            st.markdown("<h2 style='text-align: center; color: #0366d6;'>🌱 2027 슈팅스타 관리 로그인</h2>", unsafe_allow_html=True)
-            st.markdown("<p style='text-align: center; color: gray;'>시스템 접근을 위해 관리자 비밀번호를 입력해주세요.</p>", unsafe_allow_html=True)
+            st.markdown(f"<h2 style='text-align: center; color: #0366d6;'>🌱 {current_year}년 슈팅스타 관리 로그인</h2>", unsafe_allow_html=True)
+            render_year_switcher("login")
+            st.markdown("<p style='text-align: center; color: gray; margin-top: 10px;'>접속할 연도를 선택한 후 관리자 비밀번호를 입력해주세요.</p>", unsafe_allow_html=True)
             pwd = st.text_input("비밀번호", type="password", placeholder="비밀번호 입력", label_visibility="collapsed")
             if st.button("🚀 로그인", use_container_width=True, type="primary"):
                 if "admin_password" in st.secrets and pwd == st.secrets["admin_password"]:
@@ -140,7 +186,6 @@ def safe_str(val):
     return str(val).strip()
 
 def parse_int_safe(val):
-    """'1,000원', '1,000', 1000.0 등 다양한 형태를 안전하게 정수로 변환"""
     if pd.isna(val) or str(val).strip() == '':
         return 0
     cleaned = re.sub(r'[^0-9.-]', '', str(val))
@@ -152,7 +197,6 @@ def parse_int_safe(val):
         return 0
 
 def format_won(val):
-    """3자리 콤마 + 끝 '원' 표기"""
     return f"{parse_int_safe(val):,}원"
 
 def upload_photo(file, name):
@@ -331,7 +375,7 @@ def check_is_staff(row):
     return False
 
 # ==========================================
-# 4. 데이터 연동 (구글 시트 직접 수정 즉시 반영 지원)
+# 4. 연도별 구글 시트 데이터 연동
 # ==========================================
 @st.cache_resource
 def init_connection():
@@ -340,9 +384,10 @@ def init_connection():
     return gspread.authorize(creds)
 
 @st.cache_resource
-def get_worksheets():
+def get_worksheets(year_str: str):
     client = init_connection()
-    sh = client.open_by_key(SHEET_ID_2027)
+    sheet_id = YEAR_CONFIG[year_str]["sheet_id"]
+    sh = client.open_by_key(sheet_id)
 
     def safe_get_or_create(title, rows, cols, headers=None):
         try:
@@ -363,20 +408,19 @@ def get_worksheets():
     ws_b = safe_get_or_create("주보관리", 60, 10, ["주차", "날짜", "주보이미지1", "주보이미지2", "비고", "업데이트일시"])
     return ws_m, ws_a, ws_s, ws_r, ws_in, ws_out, ws_p, ws_b
 
-# ✅ 구글 시트에서 직접 수정했을 때도 30초 내 자동 갱신 + 수동 동기화 즉시 반영
-@st.cache_data(ttl=30, max_entries=2)
-def fetch_sheet_data():
-    return [ws.get_all_values() for ws in get_worksheets()]
+@st.cache_data(ttl=30, max_entries=4)
+def fetch_sheet_data(year_str: str):
+    return [ws.get_all_values() for ws in get_worksheets(year_str)]
 
 def force_refresh_data():
     st.cache_data.clear()
     st.session_state["last_sync_time"] = datetime.datetime.now().strftime("%H:%M:%S")
     st.rerun()
 
-def get_all_data():
+def get_all_data(year_str: str):
     try:
-        worksheets = get_worksheets()
-        values_list = fetch_sheet_data()
+        worksheets = get_worksheets(year_str)
+        values_list = fetch_sheet_data(year_str)
         dfs = []
         for vals in values_list:
             clean_cols = [str(c).strip() for c in vals[0]] if len(vals) > 0 else []
@@ -394,16 +438,53 @@ def get_all_data():
         if not df_m.empty and '학교상태' in df_m.columns:
             df_m['학교상태'] = df_m['학교상태'].apply(lambda x: safe_str(x) if safe_str(x) else "일반")
 
-        return worksheets[0], df_m, [str(c).strip() for c in values_list[0][0]], worksheets[1], df_a, worksheets[2], df_s, worksheets[3], df_r, worksheets[4], df_in, worksheets[5], df_out, worksheets[6], df_p, worksheets[7], df_b
+        first_headers = [str(c).strip() for c in values_list[0][0]] if len(values_list[0]) > 0 else []
+        return worksheets[0], df_m, first_headers, worksheets[1], df_a, worksheets[2], df_s, worksheets[3], df_r, worksheets[4], df_in, worksheets[5], df_out, worksheets[6], df_p, worksheets[7], df_b
     except Exception as e:
-        st.error(f"데이터 로딩 오류 (SHEET_ID_2027 확인 필요): {e}")
+        st.error(f"❌ {year_str}년 데이터 로딩 오류: {e}")
         return None, pd.DataFrame(), [], None, pd.DataFrame(), None, pd.DataFrame(), None, pd.DataFrame(), None, pd.DataFrame(), None, pd.DataFrame(), None, pd.DataFrame(), None, pd.DataFrame()
 
-ws, df, headers, ws_act, df_act, ws_stat, df_stat, ws_r, df_r, ws_in, df_in, ws_out, df_out, ws_p, df_p, ws_b, df_b = get_all_data()
+ws, df, headers, ws_act, df_act, ws_stat, df_stat, ws_r, df_r, ws_in, df_in, ws_out, df_out, ws_p, df_p, ws_b, df_b = get_all_data(current_year)
 
+# ==========================================
+# 5. 사이드바 (항상 먼저 렌더링하여 연도 전환 버튼 보장)
+# ==========================================
+menu_options = [
+    "🏫 반", "✅ 출석", "📋 교적부 관리", "🌱 새친구", "🎂 생일",
+    "🙏 기도순서", "📝 주보", "⚙️ 행사", "📊 통계", "🧾 비용집행관리", "💰 교사 회비 사용내역"
+]
+
+with st.sidebar:
+    st.markdown(f"### 🌱 {current_year}년 유년부 시스템")
+    render_year_switcher("sidebar")
+    st.caption(f"시트 ID: `{ACTIVE_SHEET_ID[:10]}...` | 동기화: `{st.session_state['last_sync_time']}`")
+    col_s1, col_s2, col_s3 = st.columns([2, 1, 1], gap="small")
+    if col_s1.button("🔄 동기화", help="구글 시트 변경사항 즉시 반영"):
+        force_refresh_data()
+    if col_s2.button("-", help="작게"):
+        st.session_state["base_font_size"] = max(10, st.session_state["base_font_size"] - 1)
+        st.rerun()
+    if col_s3.button("+", help="크게"):
+        st.session_state["base_font_size"] = min(24, st.session_state["base_font_size"] + 1)
+        st.rerun()
+    st.divider()
+
+    idx = menu_options.index(st.session_state["current_menu"]) if st.session_state["current_menu"] in menu_options else 0
+    selected_menu = st.radio("📌 메뉴 선택", menu_options, index=idx, key="menu_radio")
+
+    if selected_menu != st.session_state["current_menu"]:
+        st.session_state["current_menu"] = selected_menu
+        st.rerun()
+
+# ✅ 시트가 비어 있거나 연결 직후일 때도 연도 전환 및 초기 데이터 입력 가능하도록 안내
 if df is None or df.empty:
-    st.warning("⚠️ 2027년 교적부 데이터가 비어 있거나 시트 연결을 확인 중입니다. `2027년_교적부_정리.csv`를 시트에 입력 후 [🔄 동기화]를 눌러주세요.")
-    if st.button("🔄 지금 동기화"):
+    st.warning(f"⚠️ **{current_year}년** `교적부` 시트에 아직 데이터가 없거나 연결 권한을 확인해야 합니다.")
+    st.info(
+        f"1. 연결된 구글 시트: https://docs.google.com/spreadsheets/d/{ACTIVE_SHEET_ID}/edit\n"
+        f"2. 구글 시트 우측 상단 **[공유]** 에서 기존 서비스 계정 이메일(`...@...iam.gserviceaccount.com`)이 **편집자**로 등록되어 있는지 확인해주세요.\n"
+        f"3. `교적부` 탭에 명단을 입력한 뒤 **[🔄 동기화]** 또는 상단 **[📅 2026년 접속 / 🌱 2027년 접속]** 버튼을 눌러주세요."
+    )
+    if st.button("🔄 지금 다시 불러오기", type="primary"):
         force_refresh_data()
     st.stop()
 
@@ -412,8 +493,10 @@ status_col = '학교상태' if '학교상태' in df.columns else '상태'
 req_cols = ['학생ID', '학년(담임)', '이름', '생년월일', '학교상태', '등록일', '변동일', '학교', '부모(아빠/엄마)', '연락처', '주소', '비고']
 available_cols = [c for c in req_cols if c in df.columns]
 
-# 반편성 선택 후보군(기존 반 + 학년/반 템플릿 + 직접 입력 지원)
-base_class_choices = sorted(list({str(c).strip() for c in df[class_col].dropna() if str(c).strip()} | {"1학년", "2학년", "3학년", "1-1", "1-2", "2-1", "2-2", "3-1", "3-2"}), key=class_sort_key)
+base_class_choices = sorted(
+    list({str(c).strip() for c in df[class_col].dropna() if str(c).strip()} | {"1학년", "2학년", "3학년", "1-1", "1-2", "2-1", "2-2", "3-1", "3-2"}),
+    key=class_sort_key,
+)
 
 if '이름' in df.columns:
     df['role'] = df.apply(get_role, axis=1)
@@ -442,11 +525,11 @@ for cd in custom_dates_list:
 extended_weeks_list = weeks_list + sorted(custom_dates_list, reverse=True) + ["✏️ 직접 입력 (새 날짜)"]
 
 # ==========================================
-# 5. 다이얼로그 (모달) 함수
+# 6. 다이얼로그 (모달) 함수
 # ==========================================
 @st.dialog("📖 주보 보기", width="large")
 def view_bulletin_dialog(w_str, d_str, row_data):
-    st.markdown(f"<h3 style='color:#0366d6; text-align:center;'>{w_str} ({d_str}) 주보</h3>", unsafe_allow_html=True)
+    st.markdown(f"<h3 style='color:#0366d6; text-align:center;'>{current_year}년 {w_str} ({d_str}) 주보</h3>", unsafe_allow_html=True)
     memo = str(row_data.get('비고', '')).strip()
     if memo:
         st.info(f"📝 비고: {memo}")
@@ -465,9 +548,9 @@ def view_bulletin_dialog(w_str, d_str, row_data):
 
 @st.dialog("📝 주보 등록/수정 관리")
 def manage_bulletin_dialog(w_str, d_str):
-    st.markdown(f"<h4 style='color:#0366d6; text-align:center;'>{w_str} ({d_str}) 주보 설정</h4>", unsafe_allow_html=True)
+    st.markdown(f"<h4 style='color:#0366d6; text-align:center;'>{current_year}년 {w_str} ({d_str}) 주보 설정</h4>", unsafe_allow_html=True)
     existing_data = df_b[df_b['주차'] == w_str] if not df_b.empty else pd.DataFrame()
-    with st.form(f"bulletin_form_{w_str}"):
+    with st.form(f"bulletin_form_{current_year}_{w_str}"):
         memo = st.text_input("📝 비고", value=existing_data.iloc[0].get('비고', '') if not existing_data.empty else "")
         img1 = st.file_uploader("📷 주보 앞면 (1페이지)", type=['png', 'jpg', 'jpeg', 'webp'])
         img2 = st.file_uploader("📷 주보 뒷면 (2페이지)", type=['png', 'jpg', 'jpeg', 'webp'])
@@ -478,11 +561,11 @@ def manage_bulletin_dialog(w_str, d_str):
             with st.spinner("저장 중..."):
                 url1 = old_img1
                 if img1:
-                    up1 = upload_photo(img1, f"주보_{w_str}_1")
+                    up1 = upload_photo(img1, f"{current_year}_주보_{w_str}_1")
                     if up1: url1 = up1
                 url2 = old_img2
                 if img2:
-                    up2 = upload_photo(img2, f"주보_{w_str}_2")
+                    up2 = upload_photo(img2, f"{current_year}_주보_{w_str}_2")
                     if up2: url2 = up2
                 now_str = str(datetime.datetime.now())
                 if not existing_data.empty:
@@ -530,8 +613,8 @@ def edit_student_dialog(target_dict):
 
     with tab_edit:
         cur_c = safe_str(target_dict.get(class_col, ''))
-        sel_c_opts = base_class_choices + (["✏️ 직접 입력"] if cur_c not in base_class_choices else ["✏️ 직접 입력"])
-        def_idx = sel_c_opts.index(cur_c) if cur_c in sel_c_opts else 0
+        sel_c_opts = base_class_choices + ["✏️ 직접 입력"]
+        def_idx = sel_c_opts.index(cur_c) if cur_c in sel_c_opts else len(sel_c_opts) - 1
 
         with st.form("modal_edit_form"):
             e_name = st.text_input("이름", value=safe_str(target_dict.get('이름', '')))
@@ -579,41 +662,17 @@ def edit_student_dialog(target_dict):
                     force_refresh_data()
 
 # ==========================================
-# 6. 사이드바 (UI 개선: 시트/동기화 정보 + 메뉴 연동)
+# 7. 메인 렌더링 (상단에도 연도 전환 버튼 표시)
 # ==========================================
-menu_options = [
-    "🏫 반", "✅ 출석", "📋 교적부 관리", "🌱 새친구", "🎂 생일",
-    "🙏 기도순서", "📝 주보", "⚙️ 행사", "📊 통계", "🧾 비용집행관리", "💰 교사 회비 사용내역"
-]
+top_y1, top_y2 = st.columns([3, 2], gap="small")
+top_y1.markdown(f"### 🌱 {current_year}년 슈팅스타 유년부 통합관리")
+with top_y2:
+    render_year_switcher("top")
 
-with st.sidebar:
-    st.markdown("### 🌱 2027 유년부 시스템")
-    st.caption(f"시트 ID: `{SHEET_ID_2027[:10]}...` | 동기화: `{st.session_state['last_sync_time']}`")
-    col_s1, col_s2, col_s3 = st.columns([2, 1, 1], gap="small")
-    if col_s1.button("🔄 동기화", help="구글 시트 변경사항 즉시 반영"):
-        force_refresh_data()
-    if col_s2.button("-", help="작게"):
-        st.session_state["base_font_size"] = max(10, st.session_state["base_font_size"] - 1)
-        st.rerun()
-    if col_s3.button("+", help="크게"):
-        st.session_state["base_font_size"] = min(24, st.session_state["base_font_size"] + 1)
-        st.rerun()
-    st.divider()
-
-    idx = menu_options.index(st.session_state["current_menu"]) if st.session_state["current_menu"] in menu_options else 0
-    selected_menu = st.radio("📌 메뉴 선택", menu_options, index=idx, key="menu_radio")
-
-    if selected_menu != st.session_state["current_menu"]:
-        st.session_state["current_menu"] = selected_menu
-        st.rerun()
-
-# ==========================================
-# 7. 메인 렌더링
-# ==========================================
 if st.session_state["current_menu"] == "🏫 반":
     st.markdown(f"""
     <div style="font-size: 1.05rem; color: #444; background-color: #f8f9fa; padding: 15px; border-radius: 8px; border: 1px solid #ddd; margin-bottom: 18px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;">
-        <strong style="color:#0366d6;">📊 2027 유년부 현황</strong>
+        <strong style="color:#0366d6;">📊 {current_year}년 유년부 현황</strong>
         <span>재적: <b>{st_count + new_count}</b>명</span> |
         <span>사역자: <b>{tc_count + ps_count}</b>명</span> |
         <span>비활성: <b>{total_inact}</b>명</span> |
@@ -625,14 +684,12 @@ if st.session_state["current_menu"] == "🏫 반":
     col_hdr1.subheader("🏫 반별 명단 및 반편성")
     col_hdr2.button("✅ 출석체크 가기", type="primary", use_container_width=True, on_click=switch_menu_callback, args=("✅ 출석",))
 
-    # ✅ UI 개선 1: 빠른 검색 + 반/상태 필터 + 비활성 표시 토글
     fc1, fc2, fc3 = st.columns([2, 1.5, 1.5], gap="small")
     search_query = fc1.text_input("🔍 이름/비고 검색", placeholder="예: 김하나, 김나경, 송린초")
     class_filter_opts = ["전체반"] + sorted([str(c) for c in df[class_col].unique() if str(c).strip()], key=class_sort_key)
     sel_class_view = fc2.selectbox("반 선택", class_filter_opts)
     show_inactive_class = fc3.toggle("비활성 인원 표시", value=True)
 
-    # ✅ UI 개선 2: 반편성 확정 시 선택입력/일괄 반편성 도구
     with st.expander("🛠️ 반편성 선택입력 / 담임 변경 도구 (반 확정 시 활용)"):
         st.caption("선택한 대상들을 확정된 반(예: `1-1 (권은주)`)으로 한 번에 배정하거나 새 반을 추가할 수 있습니다.")
         all_names_opts = df.apply(lambda r: f"[{safe_str(r.get(class_col,''))}] {safe_str(r.get('이름',''))} (행:{r['sheet_row']})", axis=1).tolist()
@@ -719,11 +776,11 @@ if st.session_state["current_menu"] == "🏫 반":
                                 with c_info:
                                     st.markdown(f"<div style='line-height:1.2; margin-top:2px;'><b>{n}</b> {'🌱' if s == '새친구' else ''} <br><span style='font-size:0.75rem; color:gray;'>{s if s in INACTIVE_STATUS else ''}</span></div>", unsafe_allow_html=True)
 
-                                if st.button("상세", key=f"btn_link_{r['sheet_row']}", help="수정"):
+                                if st.button("상세", key=f"btn_link_{current_year}_{r['sheet_row']}", help="수정"):
                                     edit_student_dialog(r.to_dict())
 
             with st.expander(f"➕ '{c_name}' 새친구 빠른 추가"):
-                with st.form(f"qa_{c_name.replace(' ', '_')}"):
+                with st.form(f"qa_{current_year}_{c_name.replace(' ', '_')}"):
                     col_n, col_btn = st.columns([3, 1], gap="small")
                     new_n = col_n.text_input("이름", placeholder="새친구 이름 입력", label_visibility="collapsed")
                     if col_btn.form_submit_button("등록"):
@@ -732,7 +789,7 @@ if st.session_state["current_menu"] == "🏫 반":
                         else:
                             new_row = [""] * len(headers)
                             h_map = {str(h): idx for idx, h in enumerate(headers)}
-                            if '학생ID' in h_map: new_row[h_map['학생ID']] = f"S27-{str(uuid.uuid4())[:4].upper()}"
+                            if '학생ID' in h_map: new_row[h_map['학생ID']] = f"S{current_year[2:]}-{str(uuid.uuid4())[:4].upper()}"
                             if '이름' in h_map: new_row[h_map['이름']] = new_n.strip()
                             if class_col in h_map: new_row[h_map[class_col]] = c_name
                             if '등록일' in h_map: new_row[h_map['등록일']] = datetime.date.today().strftime("%Y-%m-%d")
@@ -744,7 +801,7 @@ if st.session_state["current_menu"] == "🏫 반":
                             force_refresh_data()
 
 elif st.session_state["current_menu"] == "✅ 출석":
-    st.subheader("📅 2027 주간 출석 체크")
+    st.subheader(f"📅 {current_year}년 주간 출석 체크")
     with st.container(border=True):
         c1, c2 = st.columns(2, gap="small")
         with c1:
@@ -793,7 +850,7 @@ elif st.session_state["current_menu"] == "✅ 출석":
         custom_note = c_e3.text_input("📝 비고", value=saved_note)
         is_skip = st.toggle("⚠️ 출석체크 쉼 (전체 결석 처리)")
 
-    with st.form("att_toggle_form"):
+    with st.form(f"att_toggle_form_{current_year}"):
         new_att = {}
         if not is_skip:
             grouped = att_df.sort_values(by=['이름']).groupby(class_col)
@@ -820,7 +877,7 @@ elif st.session_state["current_menu"] == "✅ 출석":
                                             st.markdown(f'<div style="width:45px; height:45px; border-radius:50%; background-color:#f1f8ff; display:flex; align-items:center; justify-content:center; font-size:20px; margin:auto;">{icon}</div>', unsafe_allow_html=True)
                                     with c_tgl:
                                         is_on = True if str(row.get(sel_w, "")).strip() == "1" else False
-                                        new_att[str(row['sheet_row'])] = st.toggle(f"{row['이름']} {'🌱' if s=='새친구' else ''}", value=is_on, key=f"tgl_{row['sheet_row']}_{sel_w}")
+                                        new_att[str(row['sheet_row'])] = st.toggle(f"{row['이름']} {'🌱' if s=='새친구' else ''}", value=is_on, key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}")
 
         if st.form_submit_button("💾 데이터 저장 (교적부/통계 반영)", type="primary", use_container_width=True):
             with st.spinner("저장 중..."):
@@ -893,7 +950,7 @@ elif st.session_state["current_menu"] == "✅ 출석":
                 force_refresh_data()
 
 elif st.session_state["current_menu"] == "📋 교적부 관리":
-    st.subheader("📋 전체 교적부 데이터 관리")
+    st.subheader(f"📋 {current_year}년 전체 교적부 데이터 관리")
     m_opts = ["👀 전체보기", "➕ 인원추가"]
     m_sub_val = st.radio("메뉴", m_opts, index=m_opts.index(st.session_state["m_sub"]), horizontal=True, label_visibility="collapsed", key="m_sub_radio")
     if m_sub_val != st.session_state["m_sub"]:
@@ -922,7 +979,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
                 st.rerun()
 
     elif m_sub == "➕ 인원추가":
-        with st.form("add_new"):
+        with st.form(f"add_new_{current_year}"):
             col1, col2 = st.columns(2, gap="small")
             n_name = col1.text_input("이름 (필수)")
             n_class_sel = col1.selectbox("반/학년 선택", base_class_choices + ["✏️ 직접 입력"])
@@ -939,7 +996,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
                     p_url = upload_photo(n_photo, n_name) if n_photo else ""
                     new_row = [""] * len(headers)
                     h_map = {str(h): idx for idx, h in enumerate(headers)}
-                    if '학생ID' in h_map: new_row[h_map['학생ID']] = f"S27-{str(uuid.uuid4())[:4].upper()}"
+                    if '학생ID' in h_map: new_row[h_map['학생ID']] = f"S{current_year[2:]}-{str(uuid.uuid4())[:4].upper()}"
                     if '이름' in h_map: new_row[h_map['이름']] = n_name.strip()
                     if class_col in h_map: new_row[h_map[class_col]] = n_class
                     if '등록일' in h_map: new_row[h_map['등록일']] = n_reg
@@ -954,7 +1011,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
                     force_refresh_data()
 
 elif st.session_state["current_menu"] == "🌱 새친구":
-    st.subheader("🌱 최근 등록 새친구 및 비고 새친구 메모")
+    st.subheader(f"🌱 {current_year}년 최근 등록 새친구")
     news = df[(df[status_col] == '새친구') | (df.get('비고', pd.Series(['']*len(df))).astype(str).str.contains('새친구', na=False))].copy()
     if not news.empty:
         news_display = news[available_cols].copy()
@@ -967,7 +1024,7 @@ elif st.session_state["current_menu"] == "🌱 새친구":
         st.info("등록된 새친구가 없습니다.")
 
 elif st.session_state["current_menu"] == "🎂 생일":
-    st.subheader("🎂 월별 생일 명단")
+    st.subheader(f"🎂 {current_year}년 월별 생일 명단")
     b_map = {i: [] for i in range(1, 13)}
     bd_df = df[~df[status_col].isin(INACTIVE_STATUS)].copy()
     bd_df['role'] = bd_df.apply(get_role, axis=1)
@@ -1005,7 +1062,7 @@ elif st.session_state["current_menu"] == "🎂 생일":
                         st.markdown("<div style='text-align:center; color:#ccc; font-size:0.9rem; padding: 10px 0;'>생일자가 없습니다</div>", unsafe_allow_html=True)
 
 elif st.session_state["current_menu"] == "🙏 기도순서":
-    st.subheader("🙏 예배 기도순서 관리")
+    st.subheader(f"🙏 {current_year}년 예배 기도순서 관리")
     if not df_p.empty:
         df_p_calc = df_p.copy()
         df_p_calc['날짜_dt'] = pd.to_datetime(df_p_calc['날짜'], errors='coerce')
@@ -1039,7 +1096,7 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
     if p_sub == "👀 보기" and not df_p.empty:
         st.dataframe(df_p_calc[['날짜', '이름', '반', '비고']], use_container_width=True, hide_index=True)
     elif p_sub == "➕ 등록":
-        with st.form("add_new_prayer_form"):
+        with st.form(f"add_new_prayer_form_{current_year}"):
             new_p_date = st.date_input("기도 일자", datetime.date.today()).strftime("%Y-%m-%d")
             registered_names = sorted(list(df['이름'].dropna().unique()))
             new_p_name = st.selectbox("기도자 선출", registered_names) if registered_names else st.text_input("기도자 이름")
@@ -1055,7 +1112,7 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
         sel_p_idx = st.selectbox("수정 대상", range(len(p_options)), format_func=lambda x: p_options[x])
         if sel_p_idx > 0:
             target_p = df_p.iloc[sel_p_idx - 1]
-            with st.form("edit_prayer_form"):
+            with st.form(f"edit_prayer_form_{current_year}"):
                 e_p_date = st.date_input("일자 수정", parse_date_safe(target_p.get('날짜', ''))).strftime("%Y-%m-%d")
                 e_p_name = st.text_input("기도자 수정", value=str(target_p.get('이름', '')).strip())
                 e_p_memo = st.text_input("비고", value=target_p.get('비고', ''))
@@ -1077,7 +1134,7 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
             force_refresh_data()
 
 elif st.session_state["current_menu"] == "📝 주보":
-    st.subheader("📝 2027 주보 관리 및 조회")
+    st.subheader(f"📝 {current_year}년 주보 관리 및 조회")
     b_opts = ["👀 보기", "⚙️ 등록/수정"]
     b_mode_val = st.radio("작업 모드 선택", b_opts, index=b_opts.index(st.session_state["b_sub"]), horizontal=True, key="b_sub_radio")
     if b_mode_val != st.session_state["b_sub"]:
@@ -1102,7 +1159,7 @@ elif st.session_state["current_menu"] == "📝 주보":
             btn_type = "primary" if is_bulletin_exist else "secondary"
             btn_label = f"✅ {w_str} ({d_str})" if is_bulletin_exist else f"⬜ {w_str} ({d_str})"
             with b_cols[col_idx]:
-                if st.button(btn_label, key=f"btn_bulletin_{week_num}", use_container_width=True, type=btn_type):
+                if st.button(btn_label, key=f"btn_bulletin_{current_year}_{week_num}", use_container_width=True, type=btn_type):
                     if b_mode == "👀 보기":
                         if is_bulletin_exist:
                             view_bulletin_dialog(w_str, d_str, match_b.iloc[0])
@@ -1112,7 +1169,7 @@ elif st.session_state["current_menu"] == "📝 주보":
                         manage_bulletin_dialog(w_str, w_date.strftime("%Y-%m-%d"))
 
 elif st.session_state["current_menu"] == "⚙️ 행사":
-    st.subheader("⚙️ 행사 기록 관리")
+    st.subheader(f"⚙️ {current_year}년 행사 기록 관리")
     e_opts = ["📂 보기 및 PDF", "➕ 등록", "📝 수정", "🚨 삭제"]
     e_sub_val = st.radio("메뉴", e_opts, index=e_opts.index(st.session_state["e_sub"]), horizontal=True, label_visibility="collapsed", key="e_sub_radio")
     if e_sub_val != st.session_state["e_sub"]:
@@ -1156,7 +1213,7 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                     st.markdown(gallery_html, unsafe_allow_html=True)
 
     elif e_sub == "➕ 등록":
-        with st.form("new_e"):
+        with st.form(f"new_e_{current_year}"):
             a_d = st.date_input("날짜")
             a_t = st.text_input("행사명 (필수)")
             a_c = st.text_area("내용")
@@ -1190,6 +1247,42 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                         time.sleep(1)
                         force_refresh_data()
 
+    elif e_sub == "📝 수정" and not df_act.empty:
+        sort_act = df_act.copy()
+        sort_act['sort_date'] = pd.to_datetime(sort_act['날짜'], errors='coerce')
+        sort_act = sort_act.sort_values(by=['sort_date', 'sheet_row'], ascending=[False, False])
+        event_options = ["선택"] + sort_act['sheet_row'].tolist()
+        sel_edit = st.selectbox("수정할 행사", event_options, format_func=format_event)
+        if sel_edit != "선택":
+            t_row_id = int(sel_edit)
+            t_event = df_act[df_act['sheet_row'] == t_row_id].iloc[0]
+            with st.form(f"edit_event_form_{current_year}_{t_row_id}"):
+                e_d = st.date_input("날짜", value=parse_date_safe(t_event.get('날짜', '')))
+                e_t = st.text_input("행사명", value=t_event.get('활동명', ''))
+                e_c = st.text_area("내용", value=t_event.get('세부내용', ''))
+                e_n = st.text_input("공지", value=t_event.get('공지사항', ''))
+                bulk_files = st.file_uploader("➕ 새 사진 여러 장 이어서 추가하기", accept_multiple_files=True, type=['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov'])
+                if st.form_submit_button("📝 저장", type="primary", use_container_width=True):
+                    with st.spinner("저장 중..."):
+                        final_urls = [get_photo_url_safe(t_event, i) for i in range(1, 16)]
+                        if bulk_files:
+                            empty_indices = [idx_e for idx_e, val_u in enumerate(final_urls) if not (val_u and str(val_u).startswith('http'))]
+                            for f, target_slot in zip(bulk_files, empty_indices):
+                                up_u = upload_photo(f, e_t)
+                                if up_u:
+                                    final_urls[target_slot] = up_u
+                        act_h = [str(h).strip() for h in ws_act.row_values(1)]
+                        update_map = {"날짜": str(e_d.strftime("%Y-%m-%d")), "활동명": e_t, "세부내용": e_c, "공지사항": e_n}
+                        for k in range(1, 16):
+                            update_map[f"사진{k}"] = final_urls[k - 1]
+                        cells_to_update = [gspread.Cell(t_row_id, act_h.index(k) + 1, str(v)) for k, v in update_map.items() if k in act_h]
+                        if cells_to_update:
+                            chunked_update(ws_act, cells_to_update)
+                        st.success("✅ 수정 완료!")
+                        st.session_state["e_sub"] = "📂 보기 및 PDF"
+                        time.sleep(1)
+                        force_refresh_data()
+
     elif e_sub == "🚨 삭제" and not df_act.empty:
         sort_act = df_act.copy()
         sort_act['sort_date'] = pd.to_datetime(sort_act['날짜'], errors='coerce')
@@ -1204,7 +1297,7 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
             force_refresh_data()
 
 elif st.session_state["current_menu"] == "📊 통계":
-    st.subheader("📊 2027 통계 흐름 및 개인 누적 출석")
+    st.subheader(f"📊 {current_year}년 통계 흐름 및 개인 누적 출석")
     if not df_stat.empty:
         df_stat_calc = df_stat.copy()
         df_stat_calc['sort_date'] = df_stat_calc['주차'].apply(get_date_from_week_str)
@@ -1246,7 +1339,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리":
             else:
                 st.error("❌ 불일치")
     else:
-        st.subheader("🧾 비용집행관리")
+        st.subheader(f"🧾 {current_year}년 비용집행관리")
         if not df_r.empty:
             df_r_calc = df_r.copy()
             df_r_calc['날짜_dt'] = pd.to_datetime(df_r_calc['날짜'], errors='coerce')
@@ -1273,7 +1366,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리":
             st.dataframe(display_df[['번호', '날짜', '구매처', '내용', '비용', '비고']], use_container_width=True, hide_index=True)
 
         elif r_sub == "➕ 등록":
-            with st.form("new_receipt_form"):
+            with st.form(f"new_receipt_form_{current_year}"):
                 rc_date = st.date_input("날짜", datetime.date.today()).strftime("%Y-%m-%d")
                 rc_vendor = st.text_input("구매처")
                 rc_detail = st.text_input("내용")
@@ -1287,6 +1380,30 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리":
                         p_url = upload_photo(rc_photo, f"영수증_{rc_vendor}") if rc_photo else ""
                         ws_r.append_row([len(df_r) + 1 if not df_r.empty else 1, rc_date, rc_vendor, rc_detail, format_won(rc_cost), rc_memo, p_url])
                         st.success("✅ 등록 완료!")
+                        st.session_state["rcpt_sub"] = "👀 조회"
+                        time.sleep(1)
+                        force_refresh_data()
+
+        elif r_sub == "📝 수정" and not df_r.empty:
+            opts = ["선택"] + df_r.apply(lambda r: f"No.{r.get('번호','')} | {r.get('구매처','')} | {format_won(r.get('비용', 0))}", axis=1).tolist()
+            sel_idx = st.selectbox("수정할 내역", range(len(opts)), format_func=lambda x: opts[x])
+            if sel_idx > 0:
+                target = df_r.iloc[sel_idx - 1]
+                with st.form(f"edit_rcpt_{current_year}"):
+                    e_d = st.date_input("날짜", parse_date_safe(target.get('날짜', ''))).strftime("%Y-%m-%d")
+                    e_v = st.text_input("구매처", value=target.get('구매처', ''))
+                    e_dt = st.text_input("내용", value=target.get('내용', ''))
+                    e_c = st.number_input("비용", value=parse_int_safe(target.get('비용', 0)), step=1000)
+                    e_m = st.text_input("비고", value=target.get('비고', ''))
+                    e_p = st.file_uploader("영수증 변경", type=['png', 'jpg', 'jpeg', 'webp'])
+                    if st.form_submit_button("수정 저장"):
+                        p_url = safe_str(target.get('영수증사진', ''))
+                        if e_p:
+                            up_p = upload_photo(e_p, f"영수증_{e_v}")
+                            if up_p: p_url = up_p
+                        r_idx = int(target['sheet_row'])
+                        chunked_update(ws_r, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_v), gspread.Cell(r_idx, 4, e_dt), gspread.Cell(r_idx, 5, format_won(e_c)), gspread.Cell(r_idx, 6, e_m), gspread.Cell(r_idx, 7, p_url)])
+                        st.success("✅ 수정 완료")
                         st.session_state["rcpt_sub"] = "👀 조회"
                         time.sleep(1)
                         force_refresh_data()
@@ -1312,7 +1429,7 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
             else:
                 st.error("❌ 불일치")
     else:
-        st.subheader("💰 교사 회비 사용내역 장부")
+        st.subheader(f"💰 {current_year}년 교사 회비 사용내역 장부")
         total_in = df_in['입금액'].apply(parse_int_safe).sum() if not df_in.empty and '입금액' in df_in.columns else 0
         total_out = df_out['지출액'].apply(parse_int_safe).sum() if not df_out.empty and '지출액' in df_out.columns else 0
         balance = total_in - total_out
@@ -1324,7 +1441,7 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
             col_m3.metric("💲 현재 잔액 (총 합계)", format_won(balance))
         st.divider()
 
-        l_opts = ["👀 전체 조회", "➕ 등록", "🚨 삭제"]
+        l_opts = ["👀 전체 조회", "➕ 등록", "📝 수정", "🚨 삭제"]
         l_sub_val = st.radio("메뉴", l_opts, index=l_opts.index(st.session_state["dues_sub"]), horizontal=True, label_visibility="collapsed", key="dues_sub_radio")
         if l_sub_val != st.session_state["dues_sub"]:
             st.session_state["dues_sub"] = l_sub_val
@@ -1355,7 +1472,7 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
             reg_sub = st.session_state["dues_reg_sub"]
 
             if reg_sub == "📥 입금 등록":
-                with st.form("new_income"):
+                with st.form(f"new_income_{current_year}"):
                     in_date = st.date_input("입금 일자").strftime("%Y-%m-%d")
                     in_name = st.text_input("입금자명")
                     in_amount = st.number_input("입금액", min_value=0, step=1000)
@@ -1367,7 +1484,7 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
                         time.sleep(1)
                         force_refresh_data()
             elif reg_sub == "📤 지출 등록":
-                with st.form("new_expense"):
+                with st.form(f"new_expense_{current_year}"):
                     out_date = st.date_input("지출 일자").strftime("%Y-%m-%d")
                     out_detail = st.text_input("내용")
                     out_amount = st.number_input("지출액", min_value=0, step=1000)
@@ -1380,6 +1497,48 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역":
                         st.session_state["dues_sub"] = "👀 전체 조회"
                         time.sleep(1)
                         force_refresh_data()
+
+        elif l_sub == "📝 수정":
+            e_type = st.radio("수정할 장부", ["입금 장부", "지출 장부"], horizontal=True)
+            if e_type == "입금 장부" and not df_in.empty:
+                opts = ["선택"] + df_in.apply(lambda r: f"[{r.get('날짜','')} | {r.get('입금자명','')} | {format_won(r.get('입금액',0))}]", axis=1).tolist()
+                idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
+                if idx > 0:
+                    t = df_in.iloc[idx - 1]
+                    with st.form(f"edit_in_form_{current_year}"):
+                        e_d = st.date_input("날짜", parse_date_safe(t.get('날짜', ''))).strftime("%Y-%m-%d")
+                        e_n = st.text_input("입금자명", value=t.get('입금자명', ''))
+                        e_a = st.number_input("입금액", value=parse_int_safe(t.get('입금액', 0)), step=1000)
+                        e_m = st.text_input("비고", value=t.get('비고', ''))
+                        if st.form_submit_button("저장"):
+                            r_idx = int(t['sheet_row'])
+                            chunked_update(ws_in, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_n), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m)])
+                            st.success("✅ 수정 완료!")
+                            st.session_state["dues_sub"] = "👀 전체 조회"
+                            time.sleep(1)
+                            force_refresh_data()
+            elif e_type == "지출 장부" and not df_out.empty:
+                opts = ["선택"] + df_out.apply(lambda r: f"[{r.get('날짜','')} | {r.get('내용','')} | {format_won(r.get('지출액',0))}]", axis=1).tolist()
+                idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
+                if idx > 0:
+                    t = df_out.iloc[idx - 1]
+                    with st.form(f"edit_out_form_{current_year}"):
+                        e_d = st.date_input("날짜", parse_date_safe(t.get('날짜', ''))).strftime("%Y-%m-%d")
+                        e_c = st.text_input("내용", value=t.get('내용', ''))
+                        e_a = st.number_input("지출액", value=parse_int_safe(t.get('지출액', 0)), step=1000)
+                        e_m = st.text_input("비고", value=t.get('비고', ''))
+                        e_p = st.file_uploader("영수증 변경", type=['png', 'jpg', 'jpeg', 'webp'])
+                        if st.form_submit_button("저장"):
+                            p_url = safe_str(t.get('영수증사진', ''))
+                            if e_p:
+                                up_p = upload_photo(e_p, f"회비지출_{e_c}")
+                                if up_p: p_url = up_p
+                            r_idx = int(t['sheet_row'])
+                            chunked_update(ws_out, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_c), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m), gspread.Cell(r_idx, 6, p_url)])
+                            st.success("✅ 수정 완료!")
+                            st.session_state["dues_sub"] = "👀 전체 조회"
+                            time.sleep(1)
+                            force_refresh_data()
 
         elif l_sub == "🚨 삭제":
             d_type = st.radio("삭제 장부", ["입금 장부", "지출 장부"], horizontal=True)
