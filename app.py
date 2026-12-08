@@ -356,10 +356,13 @@ def parse_date_safe(date_str):
         return datetime.date.today()
 
 def normalize_role_label(row) -> str:
+    """
+    '구분' 칸과 '학년(담임)'을 기준으로 역할을 정확히 판별합니다.
+    부모/가족 호칭이 적힌 비고1/비고2(예: '홍 목사님 딸', '김재언 선생님 딸') 때문에
+    학생이 목사님/선생님으로 오분류되지 않도록 합니다.
+    """
     g = get_gubun_value(row)
     c = safe_str(row.get("학년(담임)", row.get("반", "")))
-    m = get_combined_memo(row)
-    combined = f"{g} {c} {m}"
 
     if "목사" in g:
         return "목사님"
@@ -370,14 +373,14 @@ def normalize_role_label(row) -> str:
     if g in ["선생님", "교사"]:
         return "선생님" if g == "선생님" else "교사"
 
-    if g in INACTIVE_STATUS_ALL or g in ["새친구", "학생", "일반"]:
-        if "목사" in combined:
+    if g in ["학생", "새친구", "일반"] or g in INACTIVE_STATUS_ALL:
+        if any(k in c for k in ["목사님", "목사"]):
             return "목사님"
-        if "전도사" in combined:
+        if any(k in c for k in ["전도사님", "전도사"]):
             return "전도사님"
-        if "교역자" in combined:
+        if "교역자" in c:
             return "교역자"
-        if any(k in f"{c} {m}" for k in ["선생님", "교사", "임원", "부장", "부감", "총무", "회계"]):
+        if any(k in c for k in ["선생님", "교사"]):
             return "선생님"
         return "학생"
 
@@ -624,7 +627,6 @@ def fetch_sheet_values_by_id(sheet_id: str):
 
 @st.cache_data(ttl=120, max_entries=2)
 def build_legacy_photo_lookup(current_sheet_id: str) -> dict:
-    """2026년 시트(및 기존 시트)에서 이름/학생ID 기반 사진 URL 맵 구성"""
     photo_map = {}
     candidate_ids = [YEAR_CONFIG["2026"]["sheet_id"], current_sheet_id]
     seen_ids = set()
@@ -1314,7 +1316,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
     if st.session_state["m_sub"] == "👀 전체보기":
         matched_cnt = int((df["사진"].apply(lambda x: safe_str(x).startswith("http"))).sum()) if "사진" in df.columns else 0
         c_info_p, c_btn_p = st.columns([3, 1], gap="small")
-        c_info_p.info(f"🖼️ 기존 사진 연결 현황: 총 {len(df)}명 중 **{matched_cnt}명** 연결됨 (개인정보 열람 비밀번호 없이 전체 표시)")
+        c_info_p.info(f"🖼️ 기존 사진 연결 현황: 총 {len(df)}명 중 **{matched_cnt}명** 연결됨")
         if c_btn_p.button("💾 기존 사진 시트에 반영", use_container_width=True):
             with st.spinner("연결된 사진 URL을 구글 시트에 저장 중..."):
                 actual_h = [str(h).strip() for h in ws.row_values(1)]
@@ -1334,8 +1336,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
             time.sleep(0.8)
             force_refresh_data()
 
-        df_display = df[available_cols].copy()
-        st.dataframe(df_display, use_container_width=True, hide_index=True)
+        st.dataframe(df[available_cols], use_container_width=True, hide_index=True)
 
     elif st.session_state["m_sub"] == "➕ 인원추가":
         with st.form(f"add_new_{current_year}"):
