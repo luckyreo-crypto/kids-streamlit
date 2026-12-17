@@ -1,6 +1,5 @@
 import streamlit as st
 import gspread
-from gspread.utils import rowcol_to_a1
 from google.oauth2.service_account import Credentials
 import pandas as pd
 import requests
@@ -11,6 +10,7 @@ import re
 import time
 import io
 import gc
+import html
 
 # ==========================================
 # 1. 전역 설정 및 연도 접속 매핑
@@ -65,7 +65,7 @@ ROSTER_2027_HEADERS = [
 
 FINANCE_MENUS = {"🧾 비용집행관리", "💰 교사 회비 사용내역"}
 
-# 모바일/PC 모두 안 잘리는 짧은 상단 메뉴 라벨 매핑
+# 모바일 화면에서도 절대 잘리지 않는 간결한 메뉴 라벨
 MENU_SHORT_LABELS = {
     "🏫 반": "🏫 반",
     "✅ 출석": "✅ 출석",
@@ -77,10 +77,17 @@ MENU_SHORT_LABELS = {
     "⚙️ 행사": "⚙️ 행사",
     "📊 통계": "📊 통계",
     "🧾 비용집행관리": "🧾 비용집행",
-    "💰 교사 회비 사용내역": "💰 회비",
+    "💰 교사 회비 사용내역": "💰 회비장부",
 }
 
 DEFAULT_FONT_PX = 16.0
+
+
+def calc_current_week_num(base_start_date: datetime.date) -> int:
+    diff_days = (datetime.date.today() - base_start_date).days
+    wk = (diff_days // 7) + 1
+    return max(1, min(52, wk))
+
 
 if "selected_year" not in st.session_state:
     st.session_state["selected_year"] = "2027"
@@ -97,7 +104,9 @@ if "last_sync_time" not in st.session_state:
 if "att_focus_class" not in st.session_state:
     st.session_state["att_focus_class"] = "전체보기"
 if "selected_bulletin_week" not in st.session_state:
-    st.session_state["selected_bulletin_week"] = 1
+    st.session_state["selected_bulletin_week"] = calc_current_week_num(
+        YEAR_CONFIG[st.session_state["selected_year"]]["start_date"]
+    )
 
 for k, default_v in [
     ("m_sub", "👀 전체보기"),
@@ -114,6 +123,7 @@ for k, default_v in [
 def select_year_callback(year_str: str):
     if st.session_state.get("selected_year") != year_str:
         st.session_state["selected_year"] = year_str
+        st.session_state["selected_bulletin_week"] = calc_current_week_num(YEAR_CONFIG[year_str]["start_date"])
         st.session_state["last_sync_time"] = datetime.datetime.now().strftime("%H:%M:%S")
         st.cache_data.clear()
 
@@ -145,7 +155,10 @@ start_date = YEAR_CONFIG[current_year]["start_date"]
 font_px = float(st.session_state["base_font_size"])
 
 # 우측 하단 슬림 '맨 위로' 플로팅 버튼
-st.markdown('<div id="top-anchor"></div><a href="#top-anchor" class="fab-button" aria-label="맨 위로">⬆</a>', unsafe_allow_html=True)
+st.markdown(
+    '<div id="top-anchor"></div><a href="#top-anchor" class="fab-button" aria-label="맨 위로">⬆</a>',
+    unsafe_allow_html=True,
+)
 
 # 모바일 확대/축소 허용 뷰포트 설정
 st.html(
@@ -166,24 +179,27 @@ st.html(
 )
 
 # ==========================================
-# 글로벌 CSS: 불필요한 Streamlit/GitHub 바 숨김 + 모바일 UI 10가지 최적화
+# 글로벌 CSS: Streamlit/GitHub 상하단 영역 제거 + 모바일 UI 최적화
 # ==========================================
 st.markdown(
     f"""
     <style>
-    /* 1. 불필요한 Streamlit/GitHub 상단 헤더, 툴바, 하단 배지, Manage App 완전 제거 */
+    /* 1. Streamlit Cloud 상단 헤더(GitHub/Share/Fork/툴바) 및 하단 배지 완전 숨김 */
     header[data-testid="stHeader"],
     div[data-testid="stToolbar"],
     div[data-testid="stDecoration"],
     div[data-testid="stStatusWidget"],
+    div[data-testid="stAppDeployButton"],
     #MainMenu,
     footer,
     .stDeployButton,
     div[class*="viewerBadge"],
     div[class*="StatusWidget"],
+    div[class*="profileContainer"],
     div[data-testid="manage-app-button"],
     button[kind="manageApp"],
-    a[href*="streamlit.io"] {{
+    footer a,
+    header a {{
         display: none !important;
         visibility: hidden !important;
         height: 0 !important;
@@ -192,23 +208,27 @@ st.markdown(
         padding: 0 !important;
     }}
 
-    /* 사이드바 완전 숨김 */
+    /* 좌측 사이드바 완전 숨김 */
     section[data-testid="stSidebar"],
     button[data-testid="collapsedControl"] {{
         display: none !important;
     }}
 
-    /* 본문 상하좌우 불필요한 여백 제거 */
+    /* 상하좌우 여백 압축 및 가로 넘침 차단 */
+    section.main,
+    div[data-testid="stAppViewContainer"] {{
+        overflow-x: hidden !important;
+    }}
     .block-container,
     div[data-testid="stAppViewBlockContainer"] {{
-        padding-top: 0.45rem !important;
-        padding-bottom: 4.5rem !important;
-        padding-left: 0.65rem !important;
-        padding-right: 0.65rem !important;
+        padding-top: 0.35rem !important;
+        padding-bottom: 4.2rem !important;
+        padding-left: 0.6rem !important;
+        padding-right: 0.6rem !important;
         max-width: 100% !important;
     }}
 
-    /* 기본 폰트 크기 (PC 기준) */
+    /* 기본 글씨 크기 */
     html {{
         font-size: {font_px:.1f}px !important;
         scroll-behavior: smooth;
@@ -222,25 +242,24 @@ st.markdown(
         touch-action: manipulation !important;
     }}
     input[type="text"], input[type="password"], input[type="number"], textarea, div[data-baseweb="select"] {{
-        min-height: 44px !important;
+        min-height: 42px !important;
         border-radius: 10px !important;
         font-size: 0.95rem !important;
     }}
     button {{
-        min-height: 40px !important;
+        min-height: 38px !important;
         border-radius: 10px !important;
         font-weight: 700 !important;
     }}
 
-    /* 2. 상단 통합 네비게이션 박스 */
+    /* 2. 상단 네비게이션 박스 (모바일에서도 강제 가로 그리드 유지) */
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) {{
         background-color: #f4f9ff !important;
         border: 1px solid #c9dff8 !important;
         border-radius: 14px !important;
-        padding: 8px 10px !important;
+        padding: 7px 8px !important;
         margin-bottom: 10px !important;
     }}
-    /* 상단 네비 내부 행(컨트롤 바 & 메뉴 그리드)은 모바일에서도 절대 세로로 깨지지 않게 강제 가로 유지 */
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) div[data-testid="stHorizontalBlock"] {{
         display: flex !important;
         flex-direction: row !important;
@@ -265,8 +284,6 @@ st.markdown(
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) button p {{
         font-size: 0.86rem !important;
         white-space: nowrap !important;
-        overflow: visible !important;
-        text-overflow: clip !important;
         letter-spacing: -0.4px !important;
         margin: 0 !important;
     }}
@@ -275,7 +292,7 @@ st.markdown(
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 6px;
+        margin-bottom: 5px;
         gap: 6px;
     }}
     .top-brand-title {{
@@ -304,7 +321,7 @@ st.markdown(
         border: 1px solid #cbd5e1;
     }}
 
-    /* 3. 현황 요약 한 줄 / 2x2 압축 바 */
+    /* 3. 현황 요약 압축 바 */
     .summary-strip {{
         display: flex;
         flex-wrap: wrap;
@@ -312,7 +329,7 @@ st.markdown(
         background: #f8fafc;
         border: 1px solid #dce4ec;
         border-radius: 10px;
-        padding: 8px 10px;
+        padding: 7px 8px;
         margin-bottom: 10px;
         justify-content: space-between;
         align-items: center;
@@ -346,9 +363,9 @@ st.markdown(
         background: #f1f5f9;
         border: 1px solid #cbd5e1;
         border-radius: 999px;
-        padding: 5px 12px !important;
+        padding: 4px 11px !important;
         margin: 0 !important;
-        min-height: 36px;
+        min-height: 34px;
         display: flex;
         align-items: center;
     }}
@@ -360,13 +377,13 @@ st.markdown(
         border-radius: 8px;
         color: #0366d6;
         font-weight: 800;
-        font-size: 1.05rem;
-        margin-top: 10px;
+        font-size: 1.04rem;
+        margin-top: 8px;
         margin-bottom: 6px;
         border-left: 4px solid #0366d6;
     }}
 
-    /* 5. 반별 명단 & 출석 슬림 카드 (내부 강제 가로 1줄 고정) */
+    /* 5. 반별 명단 & 출석 슬림 카드 (내부 강제 가로 1줄 유지) */
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) {{
         padding: 6px 8px !important;
         border-radius: 11px !important;
@@ -404,24 +421,24 @@ st.markdown(
         gap: 3px;
     }}
     .simple-avatar {{
-        width: 46px;
-        height: 46px;
+        width: 44px;
+        height: 44px;
         border-radius: 50%;
         object-fit: cover;
         display: block;
     }}
     .simple-avatar-icon {{
-        width: 46px;
-        height: 46px;
+        width: 44px;
+        height: 44px;
         border-radius: 50%;
         background-color: #eef6ff;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 22px;
+        font-size: 21px;
     }}
     .photo-under-badge {{
-        font-size: 0.7rem;
+        font-size: 0.68rem;
         font-weight: 800;
         color: #b91c1c;
         background-color: #fee2e2;
@@ -436,23 +453,24 @@ st.markdown(
     .member-name-line {{
         display: flex;
         align-items: center;
-        min-height: 44px;
-        font-size: 1.02rem;
+        min-height: 42px;
+        font-size: 1rem;
         line-height: 1.2;
-        gap: 5px;
+        gap: 4px;
         flex-wrap: wrap;
+        overflow-wrap: anywhere;
     }}
 
     /* 출석 토글 카드 정렬 */
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] {{
         padding: 0 !important;
         margin: 0 !important;
-        min-height: 44px !important;
+        min-height: 42px !important;
         display: flex;
         align-items: center;
     }}
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] label p {{
-        font-size: 1.02rem !important;
+        font-size: 1rem !important;
         font-weight: 800 !important;
         color: #111 !important;
     }}
@@ -460,10 +478,10 @@ st.markdown(
     /* 6. 슬림 원형 플로팅 '맨 위로' 버튼 */
     .fab-button {{
         position: fixed;
-        bottom: 16px;
-        right: 14px;
-        width: 42px;
-        height: 42px;
+        bottom: 14px;
+        right: 12px;
+        width: 40px;
+        height: 40px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -472,7 +490,7 @@ st.markdown(
         border-radius: 50%;
         text-decoration: none;
         font-weight: 800;
-        font-size: 1.1rem;
+        font-size: 1.05rem;
         box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
         z-index: 999999;
     }}
@@ -480,13 +498,13 @@ st.markdown(
     /* 미디어 그리드 */
     .media-grid {{
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
         gap: 8px;
         width: 100%;
     }}
     .media-thumb {{
         width: 100%;
-        max-height: 260px;
+        max-height: 250px;
         object-fit: contain;
         border-radius: 8px;
         background: #f8fafc;
@@ -516,27 +534,20 @@ st.markdown(
         border-radius: 10px;
         padding: 8px 10px !important;
     }}
-    div[data-testid="stMetricLabel"] p {{
-        font-size: 0.82rem !important;
-    }}
-    div[data-testid="stMetricValue"] {{
-        font-size: 1.35rem !important;
-        font-weight: 800 !important;
-    }}
 
-    /* 7. 모바일 전용 반응형 미세 조정 (<= 768px) */
+    /* 7. 모바일 전용 반응형 조정 (<= 768px) */
     @media (max-width: 768px) {{
         html {{
             font-size: {max(13.0, font_px - 1.0):.1f}px !important;
         }}
         .block-container,
         div[data-testid="stAppViewBlockContainer"] {{
-            padding-top: 0.35rem !important;
-            padding-left: 0.45rem !important;
-            padding-right: 0.45rem !important;
+            padding-top: 0.3rem !important;
+            padding-left: 0.4rem !important;
+            padding-right: 0.4rem !important;
         }}
         div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) {{
-            padding: 6px 6px !important;
+            padding: 6px 5px !important;
         }}
         div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) div[data-testid="stHorizontalBlock"] {{
             gap: 4px !important;
@@ -556,19 +567,15 @@ st.markdown(
             max-width: 96vw !important;
         }}
         .simple-avatar, .simple-avatar-icon {{
-            width: 40px;
-            height: 40px;
-            font-size: 19px;
+            width: 38px;
+            height: 38px;
+            font-size: 18px;
         }}
         .member-name-line {{
-            min-height: 40px;
-            font-size: 0.96rem;
+            min-height: 38px;
+            font-size: 0.95rem;
         }}
-        div[data-testid="stMetricValue"] {{
-            font-size: 1.18rem !important;
-        }}
-        h2, h3 {{
-            font-size: 1.18rem !important;
+        h2, h3, h4 {{
             margin-top: 0.2rem !important;
             margin-bottom: 0.4rem !important;
         }}
@@ -646,6 +653,10 @@ def safe_str(val):
     return str(val).strip()
 
 
+def esc(val) -> str:
+    return html.escape(safe_str(val))
+
+
 def get_gubun_value(row) -> str:
     for col_name in ["구분", "학교상태", "상태"]:
         val = safe_str(row.get(col_name, ""))
@@ -707,7 +718,7 @@ def parse_date_safe(date_str):
 
 
 def parse_date_for_sort(date_str):
-    """정렬용 날짜 파싱 (빈 값/오류 값은 맨 뒤로 보내기 위해 max 날짜 반환)"""
+    """정렬용 날짜 파싱 (빈 값/형식 오류 값은 맨 뒤로 배치)"""
     s = safe_str(date_str)
     if not s:
         return datetime.date(9999, 12, 31)
@@ -871,16 +882,21 @@ def clean_person_name_for_match(name: str) -> str:
     return re.sub(r"\s+", "", n)
 
 
-def photo_input_ondemand(upload_label: str, camera_label: str, key_prefix: str, multiple: bool = False):
-    """기본은 파일/앨범만 표시하고, 사용자가 '카메라로 촬영하기'를 선택할 때만 카메라 활성화"""
+def photo_input_ondemand(
+    upload_label: str,
+    camera_label: str,
+    key_prefix: str,
+    multiple: bool = False,
+    enable_camera: bool = False,
+):
+    """파일/앨범 업로더를 기본 표시하고, 폼 바깥 토글이 켜진 경우에만 카메라 입력을 활성화"""
     uploaded = st.file_uploader(
         upload_label,
         type=["png", "jpg", "jpeg", "webp", "mp4", "mov"] if multiple else ["png", "jpg", "jpeg", "webp"],
         accept_multiple_files=multiple,
         key=f"{key_prefix}_file",
     )
-    use_cam = st.checkbox("📷 카메라로 촬영하기", value=False, key=f"{key_prefix}_cam_toggle")
-    cam_file = st.camera_input(camera_label, key=f"{key_prefix}_cam_input") if use_cam else None
+    cam_file = st.camera_input(camera_label, key=f"{key_prefix}_cam_input") if enable_camera else None
 
     if multiple:
         items = list(uploaded) if uploaded else []
@@ -1013,22 +1029,22 @@ def chunked_update(worksheet, cells, chunk_size=200):
         time.sleep(0.4)
 
 
-def sync_receipts_sorted(ws_target):
-    """영수증(비용집행관리) 시트를 날짜 오름차순으로 정렬하고 번호(1, 2, 3...)를 자동 재부여"""
+def sync_sheet_sorted_by_date(ws_target, min_cols: int = 5, date_col_name: str = "날짜", num_col_name: str = "번호"):
+    """구글 시트를 날짜 오름차순으로 정렬하고 번호(1, 2, 3...)를 자동 재부여"""
     if ws_target is None:
         return
     all_vals = ws_target.get_all_values()
     if len(all_vals) <= 1:
         return
+
     header = [str(h).strip() for h in all_vals[0]]
-    col_cnt = max(len(header), 7)
-    date_idx = header.index("날짜") if "날짜" in header else 1
-    num_idx = header.index("번호") if "번호" in header else 0
+    col_cnt = max(len(header), min_cols)
+    date_idx = header.index(date_col_name) if date_col_name in header else 1
+    num_idx = header.index(num_col_name) if num_col_name in header else -1
 
     data_rows = []
     for orig_i, row in enumerate(all_vals[1:]):
         padded = list(row) + [""] * max(0, col_cnt - len(row))
-        # 완전 빈 행은 제외
         if any(safe_str(cell) for cell in padded):
             d_key = parse_date_for_sort(padded[date_idx])
             data_rows.append((d_key, orig_i, padded[:col_cnt]))
@@ -1037,12 +1053,12 @@ def sync_receipts_sorted(ws_target):
 
     cells_to_write = []
     for new_i, (_, _, row_vals) in enumerate(data_rows, start=1):
-        row_vals[num_idx] = str(new_i)
+        if num_idx >= 0:
+            row_vals[num_idx] = str(new_i)
         sheet_r = new_i + 1
         for col_i, val in enumerate(row_vals, start=1):
             cells_to_write.append(gspread.Cell(sheet_r, col_i, str(val)))
 
-    # 기존에 남는 빈 행이 있었다면 비워줌
     orig_data_len = len(all_vals) - 1
     if orig_data_len > len(data_rows):
         for clear_r in range(len(data_rows) + 2, orig_data_len + 2):
@@ -1247,7 +1263,7 @@ def get_all_data(year_str: str):
         dfs = []
         for vals in values_list:
             clean_cols = [str(c).strip() for c in vals[0]] if len(vals) > 0 else []
-            if len(vals) > 1:
+            if len(vals) > 1 and len(clean_cols) > 0:
                 max_len = len(clean_cols)
                 norm_rows = [list(r)[:max_len] + [""] * max(0, max_len - len(r)) for r in vals[1:]]
                 df_temp = pd.DataFrame(norm_rows, columns=clean_cols)
@@ -1298,11 +1314,12 @@ def get_all_data(year_str: str):
 ws, df, headers, ws_act, df_act, ws_stat, df_stat, ws_r, df_r, ws_in, df_in, ws_out, df_out, ws_p, df_p, ws_b, df_b = get_all_data(current_year)
 
 # ==========================================
-# 5. 모바일 최적화 상단 네비게이션 바 (절대 안 잘리는 3x3 / 4+4+3 그리드)
+# 5. 모바일 최적화 상단 네비게이션 바 (관리자 4+4+3 / 일반 3+3+3)
 # ==========================================
 all_menu_options = [
-    "🏫 반", "✅ 출석", "📋 교적부 관리", "🌱 새친구", "🎂 생일",
-    "🙏 기도순서", "📝 주보", "⚙️ 행사", "📊 통계", "🧾 비용집행관리", "💰 교사 회비 사용내역",
+    "🏫 반", "✅ 출석", "📋 교적부 관리", "🌱 새친구",
+    "🎂 생일", "🙏 기도순서", "📝 주보", "⚙️ 행사",
+    "📊 통계", "🧾 비용집행관리", "💰 교사 회비 사용내역",
 ]
 menu_options = all_menu_options if is_admin_user else [m for m in all_menu_options if m not in FINANCE_MENUS]
 
@@ -1324,7 +1341,7 @@ with st.container(border=True):
         unsafe_allow_html=True,
     )
 
-    # 초슬림 1줄 컨트롤 바: [26년] [27년] [🔄 동기화] [A-] [A+]
+    # 1줄 슬림 컨트롤 바: [26년] [27년] [🔄 동기화] [A-] [A+]
     cur_y = st.session_state["selected_year"]
     ctrl_cols = st.columns([1.05, 1.05, 1.2, 0.85, 0.85], gap="small")
     ctrl_cols[0].button(
@@ -1352,7 +1369,7 @@ with st.container(border=True):
         st.session_state["base_font_size"] = min(24.0, round(float(st.session_state["base_font_size"]) + 1.0, 1))
         st.rerun()
 
-    # 메뉴 버튼 그리드: 관리자(11개) = 4+4+3 / 일반(9개) = 3+3+3
+    # 메뉴 그리드 (관리자 11개 -> 4 + 4 + 3 / 일반 9개 -> 3 + 3 + 3)
     per_row = 4 if len(menu_options) > 9 else 3
     for row_start in range(0, len(menu_options), per_row):
         row_items = menu_options[row_start : row_start + per_row]
@@ -1466,15 +1483,25 @@ def edit_student_dialog(target_dict):
         gubun_choices = ["학생", "새친구", "선생님", "목사님", "전도사님", "비활성화 (직접입력)"]
         g_idx = 5 if is_already_inact else (gubun_choices.index(cur_gubun) if cur_gubun in gubun_choices else 0)
 
-        with st.form("modal_edit_form"):
+        # 카메라 토글은 폼 바깥에 두어야 즉시 반응함
+        use_cam_edit = st.toggle(
+            "📷 카메라로 프로필 사진 촬영",
+            value=False,
+            key=f"cam_tog_edit_{target_dict['sheet_row']}",
+        )
+
+        with st.form(f"modal_edit_form_{target_dict['sheet_row']}"):
             e_name = st.text_input("이름", value=safe_str(target_dict.get("이름", "")))
             chosen_c = st.selectbox("학년(담임) 선택", sel_c_opts, index=def_idx)
-            custom_c = st.text_input("학년(담임) 직접 입력", value=cur_c if chosen_c == "✏️ 직접 입력" else "")
+            custom_c = st.text_input(
+                "학년(담임) 직접 입력 (위에서 '직접 입력' 선택 시 적용)",
+                value=cur_c if chosen_c == "✏️ 직접 입력" else "",
+            )
             e_class = custom_c.strip() if chosen_c == "✏️ 직접 입력" else chosen_c
 
             chosen_g = st.selectbox("구분 / 비활성화", gubun_choices, index=g_idx)
             inact_direct_input = st.text_input(
-                "비활성화 사유 직접 입력 (선택 시 사진 밑에 표시 & 비활성 처리)",
+                "비활성화 사유 직접 입력 (입력 시 비활성 처리 & 사진 밑 표시)",
                 value=cur_inact_reason if is_already_inact else "",
                 placeholder="예: 이사, 졸업, 안나옴, 타교회 이동 등",
             )
@@ -1482,15 +1509,7 @@ def edit_student_dialog(target_dict):
             bd_val = parse_date_safe(safe_str(target_dict.get("생년월일", "")))
             e_birth = st.date_input("생년월일", value=bd_val, min_value=datetime.date(1900, 1, 1)).strftime("%Y-%m-%d")
             e_reg = st.text_input("등록일 (YYYY-MM-DD)", value=safe_str(target_dict.get("등록일", "")))
-            e_change = st.text_input(
-                "변동일 (YYYY-MM-DD)",
-                value=safe_str(target_dict.get("변동일", ""))
-                or (
-                    datetime.date.today().strftime("%Y-%m-%d")
-                    if (chosen_g == "비활성화 (직접입력)" or inact_direct_input.strip())
-                    else ""
-                ),
-            )
+            e_change = st.text_input("변동일 (YYYY-MM-DD)", value=safe_str(target_dict.get("변동일", "")))
             e_school = st.text_input("학교", value=safe_str(target_dict.get("학교", "")))
             e_phone = st.text_input("연락처", value=safe_str(target_dict.get("연락처", "")))
             e_parents = st.text_input("부모(아빠/엄마)", value=safe_str(target_dict.get("부모(아빠/엄마)", "")))
@@ -1499,7 +1518,11 @@ def edit_student_dialog(target_dict):
             e_memo2 = st.text_area("비고2 (특이사항)", value=get_memo2(target_dict))
 
             e_photo = photo_input_ondemand(
-                "사진 파일/앨범 선택", "프로필 사진 촬영", f"edit_m_{target_dict['sheet_row']}", multiple=False
+                "사진 파일/앨범 선택",
+                "프로필 사진 촬영",
+                f"edit_m_{target_dict['sheet_row']}",
+                multiple=False,
+                enable_camera=use_cam_edit,
             )
 
             if st.form_submit_button("💾 저장", type="primary", use_container_width=True):
@@ -1535,21 +1558,21 @@ def edit_student_dialog(target_dict):
                             chunked_update(ws, h_cells)
 
                     update_map = {
-                        "이름": e_name,
+                        "이름": e_name.strip(),
                         "학년(담임)": e_class,
                         "반": e_class,
                         "생년월일": e_birth,
                         "구분": e_gubun,
                         "학교상태": e_gubun,
-                        "등록일": e_reg,
-                        "변동일": e_change,
-                        "학교": e_school,
-                        "부모(아빠/엄마)": e_parents,
-                        "연락처": e_phone,
-                        "주소": e_addr,
-                        "비고1": e_memo1,
-                        "비고2": e_memo2,
-                        "비고": e_memo1,
+                        "등록일": e_reg.strip(),
+                        "변동일": e_change.strip(),
+                        "학교": e_school.strip(),
+                        "부모(아빠/엄마)": e_parents.strip(),
+                        "연락처": e_phone.strip(),
+                        "주소": e_addr.strip(),
+                        "비고1": e_memo1.strip(),
+                        "비고2": e_memo2.strip(),
+                        "비고": e_memo1.strip(),
                         "사진": p_url,
                     }
                     cells_to_update = [
@@ -1634,12 +1657,13 @@ if st.session_state["current_menu"] == "🏫 반":
                         chunked_update(ws, cells_upd)
                 finish_and_return(f"✅ {len(selected_targets)}명 → '{final_target_class}' 반편성 완료!")
 
-    all_classes = sorted([c for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
+    all_classes = sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
     if sel_class_view != "전체반":
         all_classes = [sel_class_view]
 
-    for c_name in all_classes:
-        group = df[df[class_col] == c_name].copy()
+    for cls_idx, c_name in enumerate(all_classes):
+        c_name_str = str(c_name)
+        group = df[df[class_col] == c_name_str].copy()
         if not show_inactive_class:
             group = group[~group["is_inactive"]]
         if search_query:
@@ -1668,7 +1692,7 @@ if st.session_state["current_menu"] == "🏫 반":
 
         with st.container(border=True):
             st.markdown(
-                f"<div class='class-header'>{c_name} <span style='font-size:0.86rem; font-weight:600;'>(활성 {active_in_group}명)</span></div>",
+                f"<div class='class-header'>{esc(c_name_str)} <span style='font-size:0.86rem; font-weight:600;'>(활성 {active_in_group}명)</span></div>",
                 unsafe_allow_html=True,
             )
 
@@ -1697,39 +1721,48 @@ if st.session_state["current_menu"] == "🏫 반":
                         p_url = normalize_media_url(r.get("사진", ""))
 
                         name_html = (
-                            f"<del style='color:#888; font-weight:700;'>{r['이름']}</del>"
+                            f"<del style='color:#888; font-weight:700;'>{esc(r['이름'])}</del>"
                             if inact_flag
-                            else f"<b>{r['이름']}</b>"
+                            else f"<b>{esc(r['이름'])}</b>"
                         )
                         role_tag = (
-                            f"<span style='font-size:0.8rem; color:#0366d6;'>({r_label})</span>"
+                            f"<span style='font-size:0.8rem; color:#0366d6;'>({esc(r_label)})</span>"
                             if (not inact_flag and r_label != "학생")
                             else ""
                         )
-                        under_photo_html = f"<div class='photo-under-badge'>{inact_reason_disp}</div>" if inact_flag else ""
+                        under_photo_html = (
+                            f"<div class='photo-under-badge'>{esc(inact_reason_disp)}</div>" if inact_flag else ""
+                        )
 
                         with cols[j]:
                             with st.container(border=True):
                                 st.markdown('<div class="compact-member-card"></div>', unsafe_allow_html=True)
-                                c_photo, c_name, c_act = st.columns([1.2, 3.6, 1.1], gap="small")
-                                with c_photo:
+                                c_photo_col, c_name_col, c_act_col = st.columns([1.2, 3.6, 1.1], gap="small")
+                                with c_photo_col:
                                     if p_url.startswith("http"):
                                         avatar_html = f'<img src="{p_url}" loading="lazy" class="simple-avatar">'
                                     else:
                                         avatar_html = f'<div class="simple-avatar-icon">{icon}</div>'
-                                    st.markdown(f"<div class='member-photo-col'>{avatar_html}{under_photo_html}</div>", unsafe_allow_html=True)
-
-                                with c_name:
+                                    st.markdown(
+                                        f"<div class='member-photo-col'>{avatar_html}{under_photo_html}</div>",
+                                        unsafe_allow_html=True,
+                                    )
+                                with c_name_col:
                                     st.markdown(
                                         f"<div class='member-name-line'>{name_html}{role_tag}</div>",
                                         unsafe_allow_html=True,
                                     )
-                                with c_act:
-                                    if st.button("✏️", key=f"btn_dtl_{current_year}_{r['sheet_row']}", help="수정 및 상세", use_container_width=True):
+                                with c_act_col:
+                                    if st.button(
+                                        "✏️",
+                                        key=f"btn_dtl_{current_year}_{r['sheet_row']}",
+                                        help="수정 및 상세",
+                                        use_container_width=True,
+                                    ):
                                         edit_student_dialog(r.to_dict())
 
-            with st.expander(f"➕ '{c_name}' 새친구 빠른 추가"):
-                with st.form(f"qa_{current_year}_{c_name.replace(' ', '_')}"):
+            with st.expander(f"➕ '{c_name_str}' 새친구 빠른 추가"):
+                with st.form(f"qa_{current_year}_{cls_idx}_{c_name_str.replace(' ', '_')}"):
                     col_n, col_b = st.columns([3, 2], gap="small")
                     new_n = col_n.text_input("이름", placeholder="새친구 이름 입력", label_visibility="collapsed")
                     new_bd = col_b.date_input(
@@ -1747,17 +1780,18 @@ if st.session_state["current_menu"] == "🏫 반":
                                     ws_target=ws,
                                     sheet_headers=headers,
                                     name=new_n,
-                                    class_name=c_name,
+                                    class_name=c_name_str,
                                     gubun="새친구",
                                     birth_str=new_bd,
                                 )
-                            finish_and_return(f"✅ '{new_n.strip()}' 님이 {c_name} 새친구로 등록되었습니다.")
+                            finish_and_return(f"✅ '{new_n.strip()}' 님이 {c_name_str} 새친구로 등록되었습니다.")
 
 elif st.session_state["current_menu"] == "✅ 출석":
     st.markdown(f"#### ✅ {current_year}년 주간 출석 체크")
     class_filter_att_opts = ["전체보기"] + sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
     focus_c = st.session_state.get("att_focus_class", "전체보기")
     def_class_idx = class_filter_att_opts.index(focus_c) if focus_c in class_filter_att_opts else 0
+    default_week_idx = calc_current_week_num(start_date) - 1
 
     with st.container(border=True):
         c1, c2 = st.columns(2, gap="small")
@@ -1765,7 +1799,7 @@ elif st.session_state["current_menu"] == "✅ 출석":
             sel_w_raw = st.selectbox(
                 "출석 주차 / 기준일",
                 extended_weeks_list,
-                index=max(0, min(51, datetime.date.today().isocalendar()[1] - 1)),
+                index=default_week_idx,
                 format_func=lambda x: week_display_map.get(x, x),
             )
             if sel_w_raw == "✏️ 직접 입력 (새 날짜)":
@@ -1798,7 +1832,6 @@ elif st.session_state["current_menu"] == "✅ 출석":
             saved_event = safe_str(match.iloc[0].get("행사명", ""))
             saved_note = safe_str(match.iloc[0].get("비고", match.iloc[0].get("내용(비고)", "")))
 
-    # 모바일 압축 출석 요약 바
     st.markdown(
         f"""
         <div class="summary-strip">
@@ -1822,9 +1855,9 @@ elif st.session_state["current_menu"] == "✅ 출석":
         new_att = {}
         if not is_skip:
             grouped = att_df.sort_values(by=["이름"]).groupby(class_col)
-            for c_name in sorted(grouped.groups.keys(), key=class_sort_key):
-                st.markdown(f"<div class='class-header'>🏷️ {c_name}</div>", unsafe_allow_html=True)
-                students_list = list(grouped.get_group(c_name).iterrows())
+            for grp_class_name in sorted(grouped.groups.keys(), key=class_sort_key):
+                st.markdown(f"<div class='class-header'>🏷️ {esc(grp_class_name)}</div>", unsafe_allow_html=True)
+                students_list = list(grouped.get_group(grp_class_name).iterrows())
                 for i in range(0, len(students_list), 3):
                     cols = st.columns(3, gap="small")
                     for j in range(3):
@@ -1846,19 +1879,24 @@ elif st.session_state["current_menu"] == "✅ 출석":
                                 )
                             )
                             p_url = normalize_media_url(row.get("사진", ""))
-                            under_photo_html = f"<div class='photo-under-badge'>{inact_reason_disp}</div>" if inact_f else ""
+                            under_photo_html = (
+                                f"<div class='photo-under-badge'>{esc(inact_reason_disp)}</div>" if inact_f else ""
+                            )
 
                             with cols[j]:
                                 with st.container(border=True):
                                     st.markdown('<div class="compact-member-card attendance-card"></div>', unsafe_allow_html=True)
-                                    c_img, c_tgl = st.columns([1.2, 4.5], gap="small")
-                                    with c_img:
+                                    c_img_col, c_tgl_col = st.columns([1.2, 4.5], gap="small")
+                                    with c_img_col:
                                         if p_url.startswith("http"):
                                             av_html = f'<img src="{p_url}" loading="lazy" class="simple-avatar">'
                                         else:
                                             av_html = f'<div class="simple-avatar-icon">{icon}</div>'
-                                        st.markdown(f"<div class='member-photo-col'>{av_html}{under_photo_html}</div>", unsafe_allow_html=True)
-                                    with c_tgl:
+                                        st.markdown(
+                                            f"<div class='member-photo-col'>{av_html}{under_photo_html}</div>",
+                                            unsafe_allow_html=True,
+                                        )
+                                    with c_tgl_col:
                                         is_on = str(row.get(sel_w, "")).strip() == "1"
                                         new_att[str(row["sheet_row"])] = st.toggle(
                                             row["이름"],
@@ -1884,7 +1922,7 @@ elif st.session_state["current_menu"] == "✅ 출석":
                     if cells_to_update:
                         chunked_update(ws, cells_to_update)
 
-                # 전체 인원 기준으로 반 필터가 걸려 있어도 누락 없이 정확한 통계 계산
+                # 반 필터 여부와 관계없이 전체 부서 기준으로 정확한 통계 합산
                 valid_df = df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
                 if sel_w not in valid_df.columns:
                     valid_df[sel_w] = ""
@@ -1985,6 +2023,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
 
     elif st.session_state["m_sub"] == "➕ 인원추가":
         st.markdown("##### ✨ 새 인원 / 선생님 등록")
+        use_cam_add = st.toggle("📷 카메라로 인원 사진 촬영", value=False, key=f"cam_tog_add_{current_year}")
         with st.form(f"add_new_{current_year}"):
             col1, col2 = st.columns(2, gap="small")
             n_name = col1.text_input("이름 (필수)", placeholder="예: 홍길동 / 김선생님")
@@ -2010,7 +2049,13 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
             n_memo1 = st.text_input("비고1")
             n_memo2 = st.text_area("비고2 (특이사항)")
 
-            n_photo = photo_input_ondemand("사진 파일/앨범 선택", "인원 사진 촬영", f"add_m_{current_year}", multiple=False)
+            n_photo = photo_input_ondemand(
+                "사진 파일/앨범 선택",
+                "인원 사진 촬영",
+                f"add_m_{current_year}",
+                multiple=False,
+                enable_camera=use_cam_add,
+            )
 
             if st.form_submit_button("✨ 등록하기", type="primary", use_container_width=True):
                 if not n_name.strip() or not n_class:
@@ -2061,26 +2106,30 @@ elif st.session_state["current_menu"] == "🎂 생일":
                     b_map[m].append({"name": r["이름"], "class": r.get(class_col, ""), "day": d, "role": r["role"]})
             except Exception:
                 pass
+
+    curr_month = datetime.date.today().month
     for row_idx in range(4):
         cols = st.columns(3, gap="small")
         for col_idx in range(3):
             m = row_idx * 3 + col_idx + 1
+            is_this_month = m == curr_month
             with cols[col_idx]:
                 with st.container(border=True):
-                    st.markdown(f"<h5 style='color:#0366d6; margin:0 0 6px 0;'>📅 {m}월</h5>", unsafe_allow_html=True)
+                    badge = " <span style='font-size:0.75rem; background:#dbeafe; color:#1d4ed8; padding:2px 6px; border-radius:999px;'>이번 달</span>" if is_this_month else ""
+                    st.markdown(f"<h5 style='color:#0366d6; margin:0 0 6px 0;'>📅 {m}월{badge}</h5>", unsafe_allow_html=True)
                     month_data = b_map[m]
                     if month_data:
                         for p in sorted(month_data, key=lambda x: x["day"]):
                             if p["role"] == "pastor":
-                                n_disp = f"<span style='color:#2E7D32;'>✝️ <b>{p['name']}</b></span>"
+                                n_disp = f"<span style='color:#2E7D32;'>✝️ <b>{esc(p['name'])}</b></span>"
                             elif p["role"] == "teacher":
-                                n_disp = f"<span style='color:#E91E63;'>🧑‍🏫 <b>{p['name']}</b></span>"
+                                n_disp = f"<span style='color:#E91E63;'>🧑‍🏫 <b>{esc(p['name'])}</b></span>"
                             else:
-                                n_disp = f"<span>🎈 <b>{p['name']}</b></span>"
+                                n_disp = f"<span>🎈 <b>{esc(p['name'])}</b></span>"
                             c_only = safe_str(p["class"]).split("(")[0].strip()
                             st.markdown(
                                 f"<div style='display:flex; justify-content:space-between; margin-bottom:4px; border-bottom:1px dashed #eef2f6; padding-bottom:2px;'>"
-                                f"<span>{n_disp} <span style='font-size:0.82rem; color:gray;'>({c_only})</span></span>"
+                                f"<span>{n_disp} <span style='font-size:0.82rem; color:gray;'>({esc(c_only)})</span></span>"
                                 f"<strong style='color:#e65100;'>{p['day']}일</strong></div>",
                                 unsafe_allow_html=True,
                             )
@@ -2090,10 +2139,11 @@ elif st.session_state["current_menu"] == "🎂 생일":
 elif st.session_state["current_menu"] == "🙏 기도순서":
     st.markdown(f"#### 🙏 {current_year}년 예배 기도순서")
     df_p_calc = pd.DataFrame()
-    if not df_p.empty:
+    if not df_p.empty and "날짜" in df_p.columns:
         df_p_calc = df_p.copy()
+        df_p_calc["날짜_sort"] = df_p_calc["날짜"].apply(parse_date_for_sort)
         df_p_calc["날짜_dt"] = pd.to_datetime(df_p_calc["날짜"], errors="coerce")
-        df_p_calc = df_p_calc.sort_values(by="날짜_dt", ascending=True)
+        df_p_calc = df_p_calc.sort_values(by=["날짜_sort", "sheet_row"], ascending=[True, True]).reset_index(drop=True)
         class_mapping = {safe_str(row_m["이름"]).replace(" ", ""): safe_str(row_m.get(class_col, "")) for _, row_m in df.iterrows()}
         df_p_calc["반"] = df_p_calc["이름"].apply(lambda x: class_mapping.get(safe_str(x).replace(" ", ""), "교역자/미등록"))
         df_p_calc["월그룹"] = df_p_calc["날짜_dt"].dt.strftime("%m월")
@@ -2107,7 +2157,7 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
                         for _, r_p in df_p_calc[df_p_calc["월그룹"] == m_val].iterrows():
                             d_text = f"{r_p['날짜_dt'].day}일" if pd.notnull(r_p["날짜_dt"]) else safe_str(r_p.get("날짜", ""))
                             st.markdown(
-                                f"**{d_text}** · {r_p['이름']} <span style='font-size:0.82rem; color:gray;'>({r_p['반']})</span>",
+                                f"**{d_text}** · {esc(r_p['이름'])} <span style='font-size:0.82rem; color:gray;'>({esc(r_p['반'])})</span>",
                                 unsafe_allow_html=True,
                             )
     else:
@@ -2126,37 +2176,47 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
         st.dataframe(df_p_calc[["날짜", "이름", "반", "비고"]], use_container_width=True, hide_index=True)
     elif st.session_state["p_sub"] == "➕ 등록":
         if not df_p_calc.empty:
-            st.caption("📋 최근 등록된 기도순서 (참고)")
+            st.caption("📋 최근 등록된 기도순서 (날짜순)")
             st.dataframe(df_p_calc[["날짜", "이름", "반", "비고"]].tail(5), use_container_width=True, hide_index=True)
         with st.form(f"add_prayer_{current_year}"):
             new_p_date = st.date_input("기도 일자", datetime.date.today()).strftime("%Y-%m-%d")
             registered_names = sorted(list(df["이름"].dropna().unique()))
             new_p_name = st.selectbox("기도자 선택", registered_names) if registered_names else st.text_input("기도자 이름")
             new_p_memo = st.text_input("비고")
-            if st.form_submit_button("💾 저장", type="primary", use_container_width=True):
-                ws_p.append_row([str(len(df_p) + 1), new_p_date, new_p_name, new_p_memo])
+            if st.form_submit_button("💾 저장 (날짜순 정렬)", type="primary", use_container_width=True):
+                with st.spinner("저장 및 정렬 중..."):
+                    ws_p.append_row([str(len(df_p) + 1), new_p_date, new_p_name, new_p_memo.strip()])
+                    sync_sheet_sorted_by_date(ws_p, min_cols=4)
                 finish_and_return("✅ 기도순서 기록 완료!", "p_sub", "👀 보기")
     elif st.session_state["p_sub"] == "📝 수정" and not df_p_calc.empty:
         p_options = ["선택"] + df_p_calc.apply(lambda r: f"[{r.get('날짜', '')}] {r.get('이름', '')}", axis=1).tolist()
         sel_p_idx = st.selectbox("수정 대상", range(len(p_options)), format_func=lambda x: p_options[x])
         if sel_p_idx > 0:
             target_p = df_p_calc.iloc[sel_p_idx - 1]
-            with st.form(f"edit_prayer_{current_year}"):
+            with st.form(f"edit_prayer_{current_year}_{target_p['sheet_row']}"):
                 e_p_date = st.date_input("일자", parse_date_safe(target_p.get("날짜", ""))).strftime("%Y-%m-%d")
                 e_p_name = st.text_input("기도자", value=safe_str(target_p.get("이름", "")))
                 e_p_memo = st.text_input("비고", value=safe_str(target_p.get("비고", "")))
-                if st.form_submit_button("수정", type="primary", use_container_width=True):
-                    r_idx = int(target_p["sheet_row"])
-                    chunked_update(
-                        ws_p,
-                        [gspread.Cell(r_idx, 2, e_p_date), gspread.Cell(r_idx, 3, e_p_name), gspread.Cell(r_idx, 4, e_p_memo)],
-                    )
+                if st.form_submit_button("수정 (날짜순 정렬)", type="primary", use_container_width=True):
+                    with st.spinner("수정 및 정렬 중..."):
+                        r_idx = int(target_p["sheet_row"])
+                        chunked_update(
+                            ws_p,
+                            [
+                                gspread.Cell(r_idx, 2, e_p_date),
+                                gspread.Cell(r_idx, 3, e_p_name.strip()),
+                                gspread.Cell(r_idx, 4, e_p_memo.strip()),
+                            ],
+                        )
+                        sync_sheet_sorted_by_date(ws_p, min_cols=4)
                     finish_and_return("✅ 기도순서 수정 완료!", "p_sub", "👀 보기")
     elif st.session_state["p_sub"] == "🚨 삭제" and not df_p_calc.empty:
         p_options = ["선택"] + df_p_calc.apply(lambda r: f"[{r.get('날짜', '')}] {r.get('이름', '')}", axis=1).tolist()
         sel_p_idx = st.selectbox("삭제 대상", range(len(p_options)), format_func=lambda x: p_options[x], key="del_p")
         if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and sel_p_idx > 0:
-            ws_p.delete_rows(int(df_p_calc.iloc[sel_p_idx - 1]["sheet_row"]))
+            with st.spinner("삭제 및 재정렬 중..."):
+                ws_p.delete_rows(int(df_p_calc.iloc[sel_p_idx - 1]["sheet_row"]))
+                sync_sheet_sorted_by_date(ws_p, min_cols=4)
             finish_and_return("✅ 기도순서 삭제 완료!", "p_sub", "👀 보기")
 
 elif st.session_state["current_menu"] == "📝 주보":
@@ -2190,7 +2250,8 @@ elif st.session_state["current_menu"] == "📝 주보":
             with t1:
                 if normalize_media_url(old_img1).startswith("http"):
                     st.markdown(
-                        f"<img src='{normalize_media_url(old_img1)}' class='media-thumb' style='max-height:60vh; margin:auto; display:block;'>",
+                        f"<a href='{normalize_media_url(old_img1)}' target='_blank'>"
+                        f"<img src='{normalize_media_url(old_img1)}' class='media-thumb' style='max-height:60vh; margin:auto; display:block;'></a>",
                         unsafe_allow_html=True,
                     )
                 else:
@@ -2198,7 +2259,8 @@ elif st.session_state["current_menu"] == "📝 주보":
             with t2:
                 if normalize_media_url(old_img2).startswith("http"):
                     st.markdown(
-                        f"<img src='{normalize_media_url(old_img2)}' class='media-thumb' style='max-height:60vh; margin:auto; display:block;'>",
+                        f"<a href='{normalize_media_url(old_img2)}' target='_blank'>"
+                        f"<img src='{normalize_media_url(old_img2)}' class='media-thumb' style='max-height:60vh; margin:auto; display:block;'></a>",
                         unsafe_allow_html=True,
                     )
                 else:
@@ -2207,18 +2269,15 @@ elif st.session_state["current_menu"] == "📝 주보":
     with b_edit_col:
         with st.container(border=True):
             st.markdown(f"##### ✏️ {w_str} 주보 등록 / 수정")
+            use_cam_b = st.toggle("📷 카메라로 주보 촬영", value=False, key=f"cam_tog_b_{current_year}_{w_str}")
             with st.form(f"bulletin_integrated_form_{current_year}_{w_str}"):
                 memo_in = st.text_input("📝 비고", value=old_memo)
-                f_img1 = st.file_uploader("앞면 사진 (1쪽)", type=["png", "jpg", "jpeg", "webp"], key=f"int_b1_f_{w_str}")
-                c_img1 = st.checkbox("📷 앞면 카메라 촬영", value=False, key=f"int_b1_ct_{w_str}")
-                cam_img1 = st.camera_input("앞면 촬영", key=f"int_b1_c_{w_str}") if c_img1 else None
-
-                f_img2 = st.file_uploader("뒷면 사진 (2쪽)", type=["png", "jpg", "jpeg", "webp"], key=f"int_b2_f_{w_str}")
-                c_img2 = st.checkbox("📷 뒷면 카메라 촬영", value=False, key=f"int_b2_ct_{w_str}")
-                cam_img2 = st.camera_input("뒷면 촬영", key=f"int_b2_c_{w_str}") if c_img2 else None
-
-                sel1 = cam_img1 if cam_img1 is not None else f_img1
-                sel2 = cam_img2 if cam_img2 is not None else f_img2
+                sel1 = photo_input_ondemand(
+                    "앞면 사진 (1쪽)", "앞면 촬영", f"int_b1_{current_year}_{w_str}", multiple=False, enable_camera=use_cam_b
+                )
+                sel2 = photo_input_ondemand(
+                    "뒷면 사진 (2쪽)", "뒷면 촬영", f"int_b2_{current_year}_{w_str}", multiple=False, enable_camera=use_cam_b
+                )
 
                 if st.form_submit_button("💾 주보 저장", type="primary", use_container_width=True):
                     with st.spinner("저장 중..."):
@@ -2240,12 +2299,12 @@ elif st.session_state["current_menu"] == "📝 주보":
                                 [
                                     gspread.Cell(row_idx, 3, url1),
                                     gspread.Cell(row_idx, 4, url2),
-                                    gspread.Cell(row_idx, 5, memo_in),
+                                    gspread.Cell(row_idx, 5, memo_in.strip()),
                                     gspread.Cell(row_idx, 6, now_str),
                                 ],
                             )
                         else:
-                            ws_b.append_row([w_str, d_str, url1, url2, memo_in, now_str])
+                            ws_b.append_row([w_str, d_str, url1, url2, memo_in.strip(), now_str])
                     finish_and_return(f"✅ {w_str} 주보 저장 완료!")
 
             if not existing_data.empty and st.button("🗑️ 이 주차 주보 삭제", use_container_width=True, key=f"del_b_{w_str}"):
@@ -2280,63 +2339,68 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
         return "알 수 없음"
 
     sorted_act_df = pd.DataFrame()
-    if not df_act.empty:
+    if not df_act.empty and "날짜" in df_act.columns:
         sorted_act_df = df_act.copy()
         sorted_act_df["sort_date"] = pd.to_datetime(sorted_act_df["날짜"], errors="coerce")
         sorted_act_df = sorted_act_df.sort_values(by=["sort_date", "sheet_row"], ascending=[False, False])
 
-    if st.session_state["e_sub"] == "📂 보기 및 PDF" and not sorted_act_df.empty:
-        html_event = (
-            "<html><head><meta charset='utf-8'><style>"
-            "body{font-family:sans-serif;} table{width:100%;border-collapse:collapse;} "
-            "th,td{border:1px solid #ddd;padding:8px;} th{background:#f1f8ff;} img{max-width:320px;height:auto;}"
-            "</style></head><body>"
-            f"<h2>{current_year}년 행사 기록</h2><table><tr><th>날짜</th><th>행사명</th><th>세부내용</th></tr>"
-        )
-        for _, r_e in sorted_act_df.iterrows():
-            html_event += (
-                f"<tr><td>{safe_str(r_e.get('날짜', ''))}</td>"
-                f"<td>{safe_str(r_e.get('활동명', ''))}</td>"
-                f"<td>{safe_str(r_e.get('세부내용', ''))}</td></tr>"
+    if st.session_state["e_sub"] == "📂 보기 및 PDF":
+        if not sorted_act_df.empty:
+            html_event = (
+                "<html><head><meta charset='utf-8'><style>"
+                "body{font-family:'Malgun Gothic',sans-serif; margin:24px;} "
+                "table{width:100%;border-collapse:collapse;margin-bottom:20px;} "
+                "th,td{border:1px solid #ddd;padding:8px;} th{background:#f1f8ff;} "
+                ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;} "
+                "img{width:100%;height:auto;border-radius:6px;}</style></head><body>"
+                f"<h2>{current_year}년 행사 기록</h2><table><tr><th>날짜</th><th>행사명</th><th>세부내용</th></tr>"
             )
-        html_event += "</table></body></html>"
-        st.download_button(
-            "📄 행사 목록 다운로드 (HTML)",
-            data=html_event.encode("utf-8"),
-            file_name=f"{current_year}_행사기록.html",
-            mime="text/html",
-            use_container_width=True,
-        )
+            for _, r_e in sorted_act_df.iterrows():
+                html_event += (
+                    f"<tr><td>{esc(r_e.get('날짜', ''))}</td>"
+                    f"<td>{esc(r_e.get('활동명', ''))}</td>"
+                    f"<td>{esc(r_e.get('세부내용', ''))}</td></tr>"
+                )
+            html_event += "</table></body></html>"
+            st.download_button(
+                "📄 행사 목록 다운로드 (HTML/인쇄용)",
+                data=html_event.encode("utf-8"),
+                file_name=f"{current_year}_행사기록.html",
+                mime="text/html",
+                use_container_width=True,
+            )
 
-        for _, row in sorted_act_df.iterrows():
-            with st.expander(f"📅 {safe_str(row.get('날짜', ''))} | {safe_str(row.get('활동명', ''))}"):
-                st.write(f"**내용**: {safe_str(row.get('세부내용', ''))}")
-                if safe_str(row.get("공지사항", "")):
-                    st.markdown(
-                        f"<span style='color:#d32f2f; font-weight:700;'>공지:</span> {safe_str(row.get('공지사항', ''))}",
-                        unsafe_allow_html=True,
-                    )
-                v_urls = [get_photo_url_safe(row, i) for i in range(1, 16) if get_photo_url_safe(row, i).startswith("http")]
-                if v_urls:
-                    parts = ['<div class="media-grid">']
-                    for media_url in v_urls:
-                        clean_u = normalize_media_url(media_url)
-                        if is_video_url(media_url):
-                            m_id = re.search(r"/d/([a-zA-Z0-9_-]+)", clean_u) or re.search(r"id=([a-zA-Z0-9_-]+)", clean_u)
-                            if m_id:
-                                parts.append(
-                                    f'<div class="video-box"><iframe src="https://drive.google.com/file/d/{m_id.group(1)}/preview" allow="autoplay"></iframe></div>'
-                                )
+            for _, row in sorted_act_df.iterrows():
+                with st.expander(f"📅 {safe_str(row.get('날짜', ''))} | {safe_str(row.get('활동명', ''))}"):
+                    st.write(f"**내용**: {safe_str(row.get('세부내용', ''))}")
+                    if safe_str(row.get("공지사항", "")):
+                        st.markdown(
+                            f"<span style='color:#d32f2f; font-weight:700;'>공지:</span> {esc(row.get('공지사항', ''))}",
+                            unsafe_allow_html=True,
+                        )
+                    v_urls = [get_photo_url_safe(row, i) for i in range(1, 16) if get_photo_url_safe(row, i).startswith("http")]
+                    if v_urls:
+                        parts = ['<div class="media-grid">']
+                        for media_url in v_urls:
+                            clean_u = normalize_media_url(media_url)
+                            if is_video_url(media_url):
+                                m_id = re.search(r"/d/([a-zA-Z0-9_-]+)", clean_u) or re.search(r"id=([a-zA-Z0-9_-]+)", clean_u)
+                                if m_id:
+                                    parts.append(
+                                        f'<div class="video-box"><iframe src="https://drive.google.com/file/d/{m_id.group(1)}/preview" allow="autoplay"></iframe></div>'
+                                    )
+                                else:
+                                    parts.append(
+                                        f'<div class="video-box"><video src="{clean_u}" controls playsinline preload="metadata"></video></div>'
+                                    )
                             else:
                                 parts.append(
-                                    f'<div class="video-box"><video src="{clean_u}" controls playsinline preload="metadata"></video></div>'
+                                    f'<a href="{clean_u}" target="_blank"><img src="{clean_u}" loading="lazy" class="media-thumb"></a>'
                                 )
-                        else:
-                            parts.append(
-                                f'<a href="{clean_u}" target="_blank"><img src="{clean_u}" loading="lazy" class="media-thumb"></a>'
-                            )
-                    parts.append("</div>")
-                    st.markdown("".join(parts), unsafe_allow_html=True)
+                        parts.append("</div>")
+                        st.markdown("".join(parts), unsafe_allow_html=True)
+        else:
+            st.info("등록된 행사 기록이 없습니다.")
 
     elif st.session_state["e_sub"] == "➕ 등록":
         if not sorted_act_df.empty:
@@ -2346,13 +2410,18 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                         f"- **{safe_str(r_prev.get('날짜', ''))}** | {safe_str(r_prev.get('활동명', ''))} : {safe_str(r_prev.get('세부내용', ''))[:80]}"
                     )
 
+        use_cam_ev = st.toggle("📷 카메라로 행사 사진 촬영", value=False, key=f"cam_tog_ev_{current_year}")
         with st.form(f"new_e_{current_year}"):
             a_d = st.date_input("날짜", datetime.date.today())
             a_t = st.text_input("행사명 (필수)")
             a_c = st.text_area("내용")
             a_n = st.text_input("공지사항")
             media_items = photo_input_ondemand(
-                "사진/동영상 파일 선택 (최대 15개)", "행사 사진 촬영 (1장 추가)", f"new_e_{current_year}", multiple=True
+                "사진/동영상 파일 선택 (최대 15개)",
+                "행사 사진 촬영 (1장 추가)",
+                f"new_e_{current_year}",
+                multiple=True,
+                enable_camera=use_cam_ev,
             )
             if st.form_submit_button("저장", type="primary", use_container_width=True):
                 if not a_t.strip():
@@ -2389,17 +2458,41 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
         if sel_edit != "선택":
             t_row_id = int(sel_edit)
             t_event = df_act[df_act["sheet_row"] == t_row_id].iloc[0]
+            existing_urls = [get_photo_url_safe(t_event, i) for i in range(1, 16)]
+
+            use_cam_ed = st.toggle("📷 카메라로 추가 사진 촬영", value=False, key=f"cam_tog_ede_{t_row_id}")
             with st.form(f"edit_event_{current_year}_{t_row_id}"):
                 e_d = st.date_input("날짜", value=parse_date_safe(t_event.get("날짜", "")))
                 e_t = st.text_input("행사명", value=safe_str(t_event.get("활동명", "")))
                 e_c = st.text_area("내용", value=safe_str(t_event.get("세부내용", "")))
                 e_n = st.text_input("공지", value=safe_str(t_event.get("공지사항", "")))
                 add_items = photo_input_ondemand(
-                    "➕ 사진/영상 파일 추가", "행사 사진 촬영 추가", f"ed_e_{t_row_id}", multiple=True
+                    "➕ 사진/영상 파일 추가 (빈 슬롯에 자동 추가)",
+                    "행사 사진 촬영 추가",
+                    f"ed_e_{t_row_id}",
+                    multiple=True,
+                    enable_camera=use_cam_ed,
                 )
+
+                del_flags = [False] * 15
+                registered_indices = [idx_u for idx_u, u in enumerate(existing_urls) if u.startswith("http")]
+                if registered_indices:
+                    with st.expander(f"🖼️ 기존 첨부 사진 관리 ({len(registered_indices)}개 — 삭제할 항목 선택)", expanded=False):
+                        for idx_u in registered_indices:
+                            cl_u = normalize_media_url(existing_urls[idx_u])
+                            p1, p2 = st.columns([1.2, 2.8], gap="small")
+                            if not is_video_url(existing_urls[idx_u]):
+                                p1.markdown(
+                                    f"<img src='{cl_u}' style='width:100%; max-height:64px; object-fit:cover; border-radius:6px;'>",
+                                    unsafe_allow_html=True,
+                                )
+                            else:
+                                p1.caption("🎬 동영상")
+                            del_flags[idx_u] = p2.checkbox(f"{idx_u + 1}번 미디어 삭제", key=f"del_ev_m_{t_row_id}_{idx_u}")
+
                 if st.form_submit_button("📝 저장", type="primary", use_container_width=True):
                     with st.spinner("저장 중..."):
-                        final_urls = [get_photo_url_safe(t_event, i) for i in range(1, 16)]
+                        final_urls = ["" if del_flags[i] else existing_urls[i] for i in range(15)]
                         if add_items:
                             empty_slots = [idx_e for idx_e, val_u in enumerate(final_urls) if not val_u.startswith("http")]
                             for f_item, slot_i in zip(add_items, empty_slots):
@@ -2407,7 +2500,7 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                                 if up_u:
                                     final_urls[slot_i] = up_u
                         act_h = [str(h).strip() for h in ws_act.row_values(1)]
-                        update_map = {"날짜": e_d.strftime("%Y-%m-%d"), "활동명": e_t, "세부내용": e_c, "공지사항": e_n}
+                        update_map = {"날짜": e_d.strftime("%Y-%m-%d"), "활동명": e_t.strip(), "세부내용": e_c, "공지사항": e_n}
                         for k in range(1, 16):
                             update_map[f"사진{k}"] = final_urls[k - 1]
                         cells_to_update = [
@@ -2512,7 +2605,7 @@ elif st.session_state["current_menu"] == "📊 통계":
         top_lines = []
         for idx_s, sc in enumerate(top_scores):
             names_str = ", ".join(student_top[student_top["출석수"] == sc]["이름"].tolist())
-            top_lines.append(f"<div style='margin-bottom:3px;'>{medals[idx_s]} <b>{sc}회</b> : {names_str}</div>")
+            top_lines.append(f"<div style='margin-bottom:3px;'>{medals[idx_s]} <b>{sc}회</b> : {esc(names_str)}</div>")
         st.markdown(
             "<div style='background-color:#f1f8ff; padding:10px 12px; border-radius:10px; margin-bottom:10px;'>"
             "<div style='color:#0366d6; font-weight:800; margin-bottom:5px;'>🏆 학생 출석 TOP 3</div>"
@@ -2523,16 +2616,22 @@ elif st.session_state["current_menu"] == "📊 통계":
 
     cumul_table = report_df[[class_col, "이름", "구분", "출석수"]].sort_values(by=["출석수", "이름"], ascending=[False, True])
     st.dataframe(cumul_table, use_container_width=True, hide_index=True)
+    st.download_button(
+        "📥 개인별 누적 출석 CSV 다운로드",
+        data=cumul_table.to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"{current_year}_개인별누적출석.csv",
+        mime="text/csv",
+        use_container_width=True,
+    )
 
 elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_user:
     st.markdown(f"#### 🧾 {current_year}년 비용집행관리")
     df_r_calc = pd.DataFrame()
-    if not df_r.empty:
+    if not df_r.empty and "날짜" in df_r.columns:
         df_r_calc = df_r.copy()
         df_r_calc["날짜_sort"] = df_r_calc["날짜"].apply(parse_date_for_sort)
         df_r_calc["날짜_dt"] = pd.to_datetime(df_r_calc["날짜"], errors="coerce")
         df_r_calc["비용_num"] = df_r_calc["비용"].apply(parse_int_safe)
-        # 기본 날짜순(오름차순) 정렬 + 같은 날은 행 순서 유지
         df_r_calc = df_r_calc.sort_values(by=["날짜_sort", "sheet_row"], ascending=[True, True]).reset_index(drop=True)
 
         curr_m_start = datetime.date.today().replace(day=1)
@@ -2566,39 +2665,133 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                 label_visibility="collapsed",
                 key="rcpt_sort_dir",
             )
-            if s_c2.button("🔄 시트 날짜순 정리", use_container_width=True, help="구글 시트의 기존 입력도 날짜순과 번호순으로 정렬합니다"):
+            if s_c2.button(
+                "🔄 시트 날짜순 정리",
+                use_container_width=True,
+                help="구글 시트의 기존 데이터도 날짜순·번호순으로 정렬합니다",
+            ):
                 with st.spinner("구글 시트를 날짜순으로 정렬 중..."):
-                    sync_receipts_sorted(ws_r)
+                    sync_sheet_sorted_by_date(ws_r, min_cols=7)
                 finish_and_return("✅ 영수증 시트를 날짜순으로 정렬했습니다!", "rcpt_sub", "👀 조회")
 
-            disp_sorted = df_r_calc.sort_values(
-                by=["날짜_sort", "sheet_row"],
-                ascending=[sort_dir == "🔼 날짜순 (오래된순)", sort_dir == "🔼 날짜순 (오래된순)"],
-            ).copy()
-            disp_sorted["순번"] = range(1, len(disp_sorted) + 1)
-            disp_sorted["비용표시"] = disp_sorted["비용_num"].apply(format_won)
+            valid_r_dates = df_r_calc["날짜_dt"].dropna()
+            min_d = valid_r_dates.min().date() if not valid_r_dates.empty else datetime.date.today()
+            max_d = valid_r_dates.max().date() if not valid_r_dates.empty else datetime.date.today()
 
-            disp_r = disp_sorted[["순번", "날짜", "구매처", "내용", "비용표시", "비고"]].rename(
-                columns={"순번": "번호", "비용표시": "비용"}
-            )
-            st.dataframe(disp_r, use_container_width=True, hide_index=True)
+            f_c1, f_c2 = st.columns([1.3, 1.2], gap="small")
+            date_range = f_c1.date_input("조회 기간", value=(min_d, max_d), key=f"rcpt_dr_{current_year}")
+            rcpt_kw = f_c2.text_input("구매처/내용 검색", placeholder="검색어 입력", key=f"rcpt_kw_{current_year}")
 
-            with st.expander("📅 월별 집행 요약 보기", expanded=False):
-                m_df = df_r_calc.dropna(subset=["날짜_dt"]).copy()
-                if not m_df.empty:
-                    m_df["집행월"] = m_df["날짜_dt"].dt.strftime("%Y-%m")
-                    m_sum = m_df.groupby("집행월")["비용_num"].sum().reset_index().sort_values(by="집행월")
-                    m_sum.columns = ["결산 월", "집행 금액"]
-                    m_sum["집행 금액"] = m_sum["집행 금액"].apply(format_won)
-                    st.dataframe(m_sum, use_container_width=True, hide_index=True)
+            if isinstance(date_range, (list, tuple)) and len(date_range) == 2:
+                s_date, e_date = date_range[0], date_range[1]
+            elif isinstance(date_range, (list, tuple)) and len(date_range) == 1:
+                s_date = e_date = date_range[0]
+            else:
+                s_date, e_date = min_d, max_d
 
-            st.download_button(
-                "📥 비용집행 내역 CSV 다운로드",
-                data=disp_r.to_csv(index=False).encode("utf-8-sig"),
-                file_name=f"{current_year}_비용집행내역.csv",
-                mime="text/csv",
-                use_container_width=True,
-            )
+            filtered_r = df_r_calc[
+                df_r_calc["날짜_dt"].isna()
+                | ((df_r_calc["날짜_dt"].dt.date >= s_date) & (df_r_calc["날짜_dt"].dt.date <= e_date))
+            ].copy()
+
+            if rcpt_kw.strip():
+                kw = rcpt_kw.strip()
+                filtered_r = filtered_r[
+                    filtered_r["구매처"].astype(str).str.contains(kw, case=False, na=False)
+                    | filtered_r["내용"].astype(str).str.contains(kw, case=False, na=False)
+                    | filtered_r["비고"].astype(str).str.contains(kw, case=False, na=False)
+                ]
+
+            is_asc = sort_dir == "🔼 날짜순 (오래된순)"
+            disp_sorted = filtered_r.sort_values(by=["날짜_sort", "sheet_row"], ascending=[is_asc, is_asc]).copy()
+
+            if not disp_sorted.empty:
+                disp_sorted["순번"] = range(1, len(disp_sorted) + 1)
+                disp_sorted["비용표시"] = disp_sorted["비용_num"].apply(format_won)
+                disp_r = disp_sorted[["순번", "날짜", "구매처", "내용", "비용표시", "비고"]].rename(
+                    columns={"순번": "번호", "비용표시": "비용"}
+                )
+                st.caption(f"조회 건수: {len(disp_sorted)}건 / 기간 합계: **{format_won(disp_sorted['비용_num'].sum())}**")
+                st.dataframe(disp_r, use_container_width=True, hide_index=True)
+
+                # 영수증 사진 모아보기
+                if "영수증사진" in disp_sorted.columns:
+                    rcpt_with_img = disp_sorted[disp_sorted["영수증사진"].apply(lambda x: normalize_media_url(x).startswith("http"))]
+                    if not rcpt_with_img.empty:
+                        with st.expander(f"🖼️ 첨부된 영수증 사진 보기 ({len(rcpt_with_img)}장)", expanded=False):
+                            for _, rr in rcpt_with_img.iterrows():
+                                r_img = normalize_media_url(rr.get("영수증사진", ""))
+                                st.markdown(
+                                    f"**[{rr['순번']}] {safe_str(rr.get('날짜', ''))} · {safe_str(rr.get('구매처', ''))} ({format_won(rr.get('비용_num', 0))})**"
+                                )
+                                st.markdown(
+                                    f"<a href='{r_img}' target='_blank'><img src='{r_img}' class='media-thumb' style='max-height:280px; margin-bottom:10px;'></a>",
+                                    unsafe_allow_html=True,
+                                )
+
+                with st.expander("📅 월별 집행 요약 보기", expanded=False):
+                    m_df = df_r_calc.dropna(subset=["날짜_dt"]).copy()
+                    if not m_df.empty:
+                        m_df["집행월"] = m_df["날짜_dt"].dt.strftime("%Y-%m")
+                        m_sum = m_df.groupby("집행월")["비용_num"].sum().reset_index().sort_values(by="집행월")
+                        m_sum.columns = ["결산 월", "집행 금액"]
+                        m_sum["집행 금액"] = m_sum["집행 금액"].apply(format_won)
+                        st.dataframe(m_sum, use_container_width=True, hide_index=True)
+
+                # 인쇄/PDF용 보고서 HTML 생성 (항상 날짜 오름차순)
+                report_r = filtered_r.sort_values(by=["날짜_sort", "sheet_row"], ascending=[True, True])
+                filtered_sum = int(report_r["비용_num"].sum())
+                html_rcpt = (
+                    "<html><head><meta charset='utf-8'><title>슈팅스타 유년부 비용집행내역</title><style>"
+                    "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;margin:30px;color:#222;} "
+                    "h1,h2{text-align:center;color:#0366d6;} "
+                    ".summary{font-size:16px;font-weight:bold;text-align:right;margin-bottom:18px;border-bottom:2px solid #0366d6;padding-bottom:8px;} "
+                    "table{width:100%;border-collapse:collapse;margin-bottom:24px;} "
+                    "th,td{border:1px solid #ddd;padding:8px;font-size:13px;} th{background:#f1f8ff;} "
+                    ".c{text-align:center;} .r{text-align:right;} "
+                    ".receipt-section{page-break-before:always;} "
+                    ".receipt-box{margin-bottom:24px;page-break-inside:avoid;border:1px solid #e2e8f0;padding:12px;border-radius:8px;text-align:center;} "
+                    ".receipt-box img{max-width:360px;width:60%;height:auto;display:block;margin:10px auto;border:1px solid #ddd;}"
+                    "</style></head><body>"
+                    f"<h1>{current_year}년 슈팅스타 유년부 비용집행내역</h1>"
+                    f"<div class='summary'>조회 기간: {s_date} ~ {e_date} &nbsp;|&nbsp; 총합계: {filtered_sum:,}원</div>"
+                    "<table><thead><tr><th>순번</th><th>날짜</th><th>구매처</th><th>내용</th><th>비용(원)</th><th>비고</th></tr></thead><tbody>"
+                )
+                for idx_r, (_, rr) in enumerate(report_r.iterrows(), start=1):
+                    html_rcpt += (
+                        f"<tr><td class='c'>{idx_r}</td><td class='c'>{esc(rr.get('날짜', ''))}</td>"
+                        f"<td class='c'>{esc(rr.get('구매처', ''))}</td><td>{esc(rr.get('내용', ''))}</td>"
+                        f"<td class='r'>{parse_int_safe(rr.get('비용_num', 0)):,}</td><td>{esc(rr.get('비고', ''))}</td></tr>"
+                    )
+                html_rcpt += "</tbody></table><div class='receipt-section'><h2>📸 지출 증빙 영수증 사본</h2>"
+                for idx_r, (_, rr) in enumerate(report_r.iterrows(), start=1):
+                    r_u = normalize_media_url(rr.get("영수증사진", ""))
+                    if r_u.startswith("http"):
+                        html_rcpt += (
+                            f"<div class='receipt-box'><strong>[No.{idx_r}] {esc(rr.get('날짜', ''))} - {esc(rr.get('구매처', ''))} "
+                            f"({parse_int_safe(rr.get('비용_num', 0)):,}원)</strong><br>"
+                            f"<small>{esc(rr.get('내용', ''))} | {esc(rr.get('비고', ''))}</small>"
+                            f"<img src='{r_u}' alt='영수증'></div>"
+                        )
+                html_rcpt += "</div></body></html>"
+
+                dl1, dl2 = st.columns(2, gap="small")
+                dl1.download_button(
+                    "📥 엑셀(CSV) 다운로드",
+                    data=disp_r.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"{current_year}_비용집행내역_{s_date}_{e_date}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+                dl2.download_button(
+                    "📄 인쇄/PDF 보고서 (HTML)",
+                    data=html_rcpt.encode("utf-8"),
+                    file_name=f"{current_year}_비용집행보고서_{s_date}_{e_date}.html",
+                    mime="text/html",
+                    use_container_width=True,
+                )
+            else:
+                st.warning("조건에 맞는 내역이 없습니다.")
         else:
             st.info("등록된 비용 집행 내역이 없습니다.")
 
@@ -2606,13 +2799,21 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
         if not df_r_calc.empty:
             with st.expander("📋 최근 비용집행 내역 보기 (날짜순)", expanded=False):
                 st.dataframe(df_r_calc[["날짜", "구매처", "내용", "비용", "비고"]].tail(5), use_container_width=True, hide_index=True)
+
+        use_cam_rcpt = st.toggle("📷 카메라로 영수증 촬영", value=False, key=f"cam_tog_rcpt_{current_year}")
         with st.form(f"new_rcpt_{current_year}"):
             rc_date = st.date_input("날짜", datetime.date.today()).strftime("%Y-%m-%d")
             rc_vendor = st.text_input("구매처")
             rc_detail = st.text_input("내용")
             rc_cost = st.number_input("비용 (원)", min_value=0, step=1000)
             rc_memo = st.text_input("비고")
-            rc_photo = photo_input_ondemand("영수증 사진 선택", "영수증 촬영", f"new_rcpt_{current_year}", multiple=False)
+            rc_photo = photo_input_ondemand(
+                "영수증 사진 선택",
+                "영수증 촬영",
+                f"new_rcpt_{current_year}",
+                multiple=False,
+                enable_camera=use_cam_rcpt,
+            )
             if st.form_submit_button("등록 완료 (날짜순 자동정렬)", type="primary", use_container_width=True):
                 if not rc_vendor.strip() or rc_cost == 0:
                     st.error("구매처와 비용을 입력해주세요.")
@@ -2620,9 +2821,17 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                     with st.spinner("저장 및 날짜순 정렬 중..."):
                         p_url = upload_photo(rc_photo, f"영수증_{rc_vendor}") if rc_photo else ""
                         ws_r.append_row(
-                            [len(df_r) + 1 if not df_r.empty else 1, rc_date, rc_vendor.strip(), rc_detail.strip(), format_won(rc_cost), rc_memo.strip(), p_url]
+                            [
+                                len(df_r) + 1 if not df_r.empty else 1,
+                                rc_date,
+                                rc_vendor.strip(),
+                                rc_detail.strip(),
+                                format_won(rc_cost),
+                                rc_memo.strip(),
+                                p_url,
+                            ]
                         )
-                        sync_receipts_sorted(ws_r)
+                        sync_sheet_sorted_by_date(ws_r, min_cols=7)
                     finish_and_return(f"✅ '{rc_vendor.strip()}' 영수증 등록 및 날짜순 정렬 완료!", "rcpt_sub", "👀 조회")
 
     elif st.session_state["rcpt_sub"] == "📝 수정" and not df_r_calc.empty:
@@ -2633,13 +2842,20 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
         sel_idx = st.selectbox("수정 대상 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
         if sel_idx > 0:
             target = df_r_calc.iloc[sel_idx - 1]
+            use_cam_ed_r = st.toggle("📷 카메라로 영수증 재촬영", value=False, key=f"cam_tog_edr_{current_year}_{target['sheet_row']}")
             with st.form(f"edit_rcpt_{current_year}_{target['sheet_row']}"):
                 e_d = st.date_input("날짜", parse_date_safe(target.get("날짜", ""))).strftime("%Y-%m-%d")
                 e_v = st.text_input("구매처", value=safe_str(target.get("구매처", "")))
                 e_dt = st.text_input("내용", value=safe_str(target.get("내용", "")))
                 e_c = st.number_input("비용", value=parse_int_safe(target.get("비용", 0)), step=1000)
                 e_m = st.text_input("비고", value=safe_str(target.get("비고", "")))
-                e_p = photo_input_ondemand("영수증 사진 변경", "영수증 촬영", f"ed_rcpt_{current_year}_{sel_idx}", multiple=False)
+                e_p = photo_input_ondemand(
+                    "영수증 사진 변경",
+                    "영수증 촬영",
+                    f"ed_rcpt_{current_year}_{target['sheet_row']}",
+                    multiple=False,
+                    enable_camera=use_cam_ed_r,
+                )
                 if st.form_submit_button("수정 저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
                     with st.spinner("저장 및 날짜순 정렬 중..."):
                         p_url = safe_str(target.get("영수증사진", ""))
@@ -2659,7 +2875,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                                 gspread.Cell(r_idx, 7, p_url),
                             ],
                         )
-                        sync_receipts_sorted(ws_r)
+                        sync_sheet_sorted_by_date(ws_r, min_cols=7)
                     finish_and_return("✅ 영수증 수정 및 날짜순 정렬 완료!", "rcpt_sub", "👀 조회")
 
     elif st.session_state["rcpt_sub"] == "🚨 삭제" and not df_r_calc.empty:
@@ -2671,7 +2887,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
         if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and sel_idx > 0:
             with st.spinner("삭제 및 번호 재정렬 중..."):
                 ws_r.delete_rows(int(df_r_calc.iloc[sel_idx - 1]["sheet_row"]))
-                sync_receipts_sorted(ws_r)
+                sync_sheet_sorted_by_date(ws_r, min_cols=7)
             finish_and_return("✅ 영수증 삭제 완료!", "rcpt_sub", "👀 조회")
 
 elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and is_admin_user:
@@ -2692,13 +2908,13 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
     )
 
     df_in_sorted = pd.DataFrame()
-    if not df_in.empty:
+    if not df_in.empty and "날짜" in df_in.columns:
         df_in_sorted = df_in.copy()
         df_in_sorted["날짜_sort"] = df_in_sorted["날짜"].apply(parse_date_for_sort)
         df_in_sorted = df_in_sorted.sort_values(by=["날짜_sort", "sheet_row"], ascending=[True, True]).reset_index(drop=True)
 
     df_out_sorted = pd.DataFrame()
-    if not df_out.empty:
+    if not df_out.empty and "날짜" in df_out.columns:
         df_out_sorted = df_out.copy()
         df_out_sorted["날짜_sort"] = df_out_sorted["날짜"].apply(parse_date_for_sort)
         df_out_sorted = df_out_sorted.sort_values(by=["날짜_sort", "sheet_row"], ascending=[True, True]).reset_index(drop=True)
@@ -2719,6 +2935,13 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                 disp_in = df_in_sorted[["날짜", "입금자명", "입금액", "비고"]].copy()
                 disp_in["입금액"] = disp_in["입금액"].apply(format_won)
                 st.dataframe(disp_in, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "📥 수입내역 CSV",
+                    data=disp_in.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"{current_year}_회비_수입내역.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
             else:
                 st.info("수입 내역이 없습니다.")
         with col_l2:
@@ -2727,8 +2950,91 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                 disp_out = df_out_sorted[["날짜", "내용", "지출액", "비고"]].copy()
                 disp_out["지출액"] = disp_out["지출액"].apply(format_won)
                 st.dataframe(disp_out, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "📤 지출내역 CSV",
+                    data=disp_out.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"{current_year}_회비_지출내역.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
             else:
                 st.info("지출 내역이 없습니다.")
+
+        # 회비 지출 영수증 모아보기
+        if not df_out_sorted.empty and "영수증사진" in df_out_sorted.columns:
+            out_with_img = df_out_sorted[df_out_sorted["영수증사진"].apply(lambda x: normalize_media_url(x).startswith("http"))]
+            if not out_with_img.empty:
+                with st.expander(f"🖼️ 회비 지출 영수증 보기 ({len(out_with_img)}장)", expanded=False):
+                    for _, ro in out_with_img.iterrows():
+                        o_u = normalize_media_url(ro.get("영수증사진", ""))
+                        st.markdown(f"**{safe_str(ro.get('날짜', ''))} · {safe_str(ro.get('내용', ''))} ({format_won(ro.get('지출액', 0))})**")
+                        st.markdown(
+                            f"<a href='{o_u}' target='_blank'><img src='{o_u}' class='media-thumb' style='max-height:260px; margin-bottom:10px;'></a>",
+                            unsafe_allow_html=True,
+                        )
+
+        # 회비장부 전체 인쇄/PDF 보고서 (HTML)
+        html_ledger = (
+            "<html><head><meta charset='utf-8'><title>교사 회비 사용내역 보고서</title><style>"
+            "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;margin:30px;color:#222;} "
+            "h1,h2{text-align:center;color:#0366d6;} "
+            ".summary-box{padding:12px;background:#f1f8ff;border:1px solid #cce5ff;border-radius:8px;margin-bottom:20px;font-weight:bold;text-align:center;} "
+            "table{width:100%;border-collapse:collapse;margin-bottom:22px;} "
+            "th,td{border:1px solid #ddd;padding:8px;font-size:13px;} th{background:#f1f8ff;} "
+            ".c{text-align:center;} .r{text-align:right;} "
+            ".receipt-section{page-break-before:always;} "
+            ".receipt-box{margin-bottom:22px;page-break-inside:avoid;border:1px solid #e2e8f0;padding:12px;border-radius:8px;text-align:center;} "
+            ".receipt-box img{max-width:360px;width:60%;height:auto;display:block;margin:10px auto;border:1px solid #ddd;}"
+            "</style></head><body>"
+            f"<h1>{current_year}년 교사 회비 사용내역 보고서</h1>"
+            f"<div class='summary-box'>출력일: {datetime.date.today()} &nbsp;|&nbsp; 누적 수입: {format_won(total_in)} &nbsp;|&nbsp; 누적 지출: {format_won(total_out)} &nbsp;|&nbsp; 현재 잔액: {format_won(balance)}</div>"
+            "<h2>📥 1. 회비 입금 내역</h2><table><thead><tr><th>순번</th><th>날짜</th><th>입금자명</th><th>입금액(원)</th><th>비고</th></tr></thead><tbody>"
+        )
+        if not df_in_sorted.empty:
+            for idx_i, (_, ri) in enumerate(df_in_sorted.iterrows(), start=1):
+                html_ledger += (
+                    f"<tr><td class='c'>{idx_i}</td><td class='c'>{esc(ri.get('날짜', ''))}</td>"
+                    f"<td class='c'>{esc(ri.get('입금자명', ''))}</td><td class='r'>{parse_int_safe(ri.get('입금액', 0)):,}</td>"
+                    f"<td>{esc(ri.get('비고', ''))}</td></tr>"
+                )
+        else:
+            html_ledger += "<tr><td colspan='5' class='c'>입금 내역이 없습니다.</td></tr>"
+
+        html_ledger += "</tbody></table><h2>📤 2. 회비 지출 내역</h2><table><thead><tr><th>순번</th><th>날짜</th><th>내용</th><th>지출액(원)</th><th>비고</th></tr></thead><tbody>"
+        if not df_out_sorted.empty:
+            for idx_o, (_, ro) in enumerate(df_out_sorted.iterrows(), start=1):
+                html_ledger += (
+                    f"<tr><td class='c'>{idx_o}</td><td class='c'>{esc(ro.get('날짜', ''))}</td>"
+                    f"<td>{esc(ro.get('내용', ''))}</td><td class='r'>{parse_int_safe(ro.get('지출액', 0)):,}</td>"
+                    f"<td>{esc(ro.get('비고', ''))}</td></tr>"
+                )
+        else:
+            html_ledger += "<tr><td colspan='5' class='c'>지출 내역이 없습니다.</td></tr>"
+        html_ledger += "</tbody></table><div class='receipt-section'><h2>📸 3. 회비 지출 영수증 사본</h2>"
+        if not df_out_sorted.empty and "영수증사진" in df_out_sorted.columns:
+            for idx_o, (_, ro) in enumerate(df_out_sorted.iterrows(), start=1):
+                o_u = normalize_media_url(ro.get("영수증사진", ""))
+                if o_u.startswith("http"):
+                    html_ledger += (
+                        f"<div class='receipt-box'><strong>[지출 No.{idx_o}] {esc(ro.get('날짜', ''))} - {esc(ro.get('내용', ''))} "
+                        f"({format_won(ro.get('지출액', 0))})</strong><br><small>{esc(ro.get('비고', ''))}</small>"
+                        f"<img src='{o_u}' alt='회비 영수증'></div>"
+                    )
+        html_ledger += "</div></body></html>"
+
+        btn_d1, btn_d2 = st.columns(2, gap="small")
+        btn_d1.download_button(
+            "📄 회비장부 인쇄/PDF 보고서 (HTML)",
+            data=html_ledger.encode("utf-8"),
+            file_name=f"{current_year}_교사회비사용내역_{datetime.date.today()}.html",
+            mime="text/html",
+            use_container_width=True,
+        )
+        if btn_d2.button("🔄 회비 시트 날짜순 정리", use_container_width=True):
+            with st.spinner("회비 입금/지출 시트를 날짜순으로 정렬 중..."):
+                sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                sync_sheet_sorted_by_date(ws_out, min_cols=6)
+            finish_and_return("✅ 회비 시트를 날짜순으로 정렬했습니다!", "dues_sub", "👀 전체 조회")
 
     elif st.session_state["dues_sub"] == "➕ 등록":
         reg_opts = ["📥 입금 등록", "📤 지출 등록"]
@@ -2741,33 +3047,49 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
 
         if st.session_state["dues_reg_sub"] == "📥 입금 등록":
             if not df_in_sorted.empty:
-                with st.expander("📋 기존 입금 내역 보기", expanded=False):
+                with st.expander("📋 기존 입금 내역 보기 (날짜순)", expanded=False):
                     st.dataframe(df_in_sorted[["날짜", "입금자명", "입금액", "비고"]].tail(5), use_container_width=True, hide_index=True)
             with st.form(f"new_in_{current_year}"):
                 in_date = st.date_input("입금 일자", datetime.date.today()).strftime("%Y-%m-%d")
                 in_name = st.text_input("입금자명")
                 in_amount = st.number_input("입금액 (원)", min_value=0, step=1000)
                 in_memo = st.text_input("비고")
-                if st.form_submit_button("추가", type="primary", use_container_width=True):
-                    ws_in.append_row([len(df_in) + 1 if not df_in.empty else 1, in_date, in_name, format_won(in_amount), in_memo])
-                    finish_and_return("✅ 입금 내역 등록 완료!", "dues_sub", "👀 전체 조회")
+                if st.form_submit_button("추가 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                    if not in_name.strip() or in_amount == 0:
+                        st.error("입금자명과 입금액을 입력해주세요.")
+                    else:
+                        with st.spinner("저장 및 정렬 중..."):
+                            ws_in.append_row([len(df_in) + 1 if not df_in.empty else 1, in_date, in_name.strip(), format_won(in_amount), in_memo.strip()])
+                            sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                        finish_and_return("✅ 입금 내역 등록 및 날짜순 정렬 완료!", "dues_sub", "👀 전체 조회")
         else:
             if not df_out_sorted.empty:
-                with st.expander("📋 기존 지출 내역 보기", expanded=False):
+                with st.expander("📋 기존 지출 내역 보기 (날짜순)", expanded=False):
                     st.dataframe(df_out_sorted[["날짜", "내용", "지출액", "비고"]].tail(5), use_container_width=True, hide_index=True)
+            use_cam_out = st.toggle("📷 카메라로 영수증 촬영", value=False, key=f"cam_tog_out_{current_year}")
             with st.form(f"new_out_{current_year}"):
                 out_date = st.date_input("지출 일자", datetime.date.today()).strftime("%Y-%m-%d")
                 out_detail = st.text_input("내용")
                 out_amount = st.number_input("지출액 (원)", min_value=0, step=1000)
                 out_memo = st.text_input("비고")
-                out_photo = photo_input_ondemand("영수증 사진 선택", "회비 영수증 촬영", f"new_out_{current_year}", multiple=False)
-                if st.form_submit_button("추가", type="primary", use_container_width=True):
-                    with st.spinner("저장 중..."):
-                        p_url = upload_photo(out_photo, f"회비지출_{out_detail}") if out_photo else ""
-                        ws_out.append_row(
-                            [len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail, format_won(out_amount), out_memo, p_url]
-                        )
-                    finish_and_return("✅ 지출 내역 등록 완료!", "dues_sub", "👀 전체 조회")
+                out_photo = photo_input_ondemand(
+                    "영수증 사진 선택",
+                    "회비 영수증 촬영",
+                    f"new_out_{current_year}",
+                    multiple=False,
+                    enable_camera=use_cam_out,
+                )
+                if st.form_submit_button("추가 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                    if not out_detail.strip() or out_amount == 0:
+                        st.error("지출 내용과 금액을 입력해주세요.")
+                    else:
+                        with st.spinner("저장 및 정렬 중..."):
+                            p_url = upload_photo(out_photo, f"회비지출_{out_detail}") if out_photo else ""
+                            ws_out.append_row(
+                                [len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail.strip(), format_won(out_amount), out_memo.strip(), p_url]
+                            )
+                            sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                        finish_and_return("✅ 지출 내역 등록 및 날짜순 정렬 완료!", "dues_sub", "👀 전체 조회")
 
     elif st.session_state["dues_sub"] == "📝 수정":
         e_type = st.radio("수정할 장부", ["입금 장부", "지출 장부"], horizontal=True)
@@ -2776,42 +3098,51 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                 lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('입금자명', ''))} · {format_won(r.get('입금액', 0))}",
                 axis=1,
             ).tolist()
-            idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
+            idx = st.selectbox("수정 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
             if idx > 0:
                 t = df_in_sorted.iloc[idx - 1]
-                with st.form(f"edit_in_{current_year}"):
+                with st.form(f"edit_in_{current_year}_{t['sheet_row']}"):
                     e_d = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
                     e_n = st.text_input("입금자명", value=safe_str(t.get("입금자명", "")))
                     e_a = st.number_input("입금액", value=parse_int_safe(t.get("입금액", 0)), step=1000)
                     e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
-                    if st.form_submit_button("저장", type="primary", use_container_width=True):
-                        r_idx = int(t["sheet_row"])
-                        chunked_update(
-                            ws_in,
-                            [
-                                gspread.Cell(r_idx, 2, e_d),
-                                gspread.Cell(r_idx, 3, e_n),
-                                gspread.Cell(r_idx, 4, format_won(e_a)),
-                                gspread.Cell(r_idx, 5, e_m),
-                            ],
-                        )
+                    if st.form_submit_button("저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                        with st.spinner("수정 및 정렬 중..."):
+                            r_idx = int(t["sheet_row"])
+                            chunked_update(
+                                ws_in,
+                                [
+                                    gspread.Cell(r_idx, 2, e_d),
+                                    gspread.Cell(r_idx, 3, e_n.strip()),
+                                    gspread.Cell(r_idx, 4, format_won(e_a)),
+                                    gspread.Cell(r_idx, 5, e_m.strip()),
+                                ],
+                            )
+                            sync_sheet_sorted_by_date(ws_in, min_cols=5)
                         finish_and_return("✅ 입금 내역 수정 완료!", "dues_sub", "👀 전체 조회")
         elif e_type == "지출 장부" and not df_out_sorted.empty:
             opts = ["선택"] + df_out_sorted.apply(
                 lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('내용', ''))} · {format_won(r.get('지출액', 0))}",
                 axis=1,
             ).tolist()
-            idx = st.selectbox("수정 내역", range(len(opts)), format_func=lambda x: opts[x])
+            idx = st.selectbox("수정 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
             if idx > 0:
                 t = df_out_sorted.iloc[idx - 1]
-                with st.form(f"edit_out_{current_year}"):
+                use_cam_ed_o = st.toggle("📷 카메라로 영수증 재촬영", value=False, key=f"cam_tog_edo_{current_year}_{t['sheet_row']}")
+                with st.form(f"edit_out_{current_year}_{t['sheet_row']}"):
                     e_d = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
                     e_c = st.text_input("내용", value=safe_str(t.get("내용", "")))
                     e_a = st.number_input("지출액", value=parse_int_safe(t.get("지출액", 0)), step=1000)
                     e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
-                    e_p = photo_input_ondemand("영수증 사진 변경", "회비 영수증 촬영", f"ed_out_{current_year}_{idx}", multiple=False)
-                    if st.form_submit_button("저장", type="primary", use_container_width=True):
-                        with st.spinner("저장 중..."):
+                    e_p = photo_input_ondemand(
+                        "영수증 사진 변경",
+                        "회비 영수증 촬영",
+                        f"ed_out_{current_year}_{t['sheet_row']}",
+                        multiple=False,
+                        enable_camera=use_cam_ed_o,
+                    )
+                    if st.form_submit_button("저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                        with st.spinner("수정 및 정렬 중..."):
                             p_url = safe_str(t.get("영수증사진", ""))
                             if e_p:
                                 up_p = upload_photo(e_p, f"회비지출_{e_c}")
@@ -2822,12 +3153,13 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                                 ws_out,
                                 [
                                     gspread.Cell(r_idx, 2, e_d),
-                                    gspread.Cell(r_idx, 3, e_c),
+                                    gspread.Cell(r_idx, 3, e_c.strip()),
                                     gspread.Cell(r_idx, 4, format_won(e_a)),
-                                    gspread.Cell(r_idx, 5, e_m),
+                                    gspread.Cell(r_idx, 5, e_m.strip()),
                                     gspread.Cell(r_idx, 6, p_url),
                                 ],
                             )
+                            sync_sheet_sorted_by_date(ws_out, min_cols=6)
                         finish_and_return("✅ 지출 내역 수정 완료!", "dues_sub", "👀 전체 조회")
 
     elif st.session_state["dues_sub"] == "🚨 삭제":
@@ -2837,16 +3169,20 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                 lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('입금자명', ''))} · {format_won(r.get('입금액', 0))}",
                 axis=1,
             ).tolist()
-            idx = st.selectbox("삭제 내역", range(len(opts)), format_func=lambda x: opts[x])
+            idx = st.selectbox("삭제 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
             if st.button("🚨 삭제", type="primary", use_container_width=True) and idx > 0:
-                ws_in.delete_rows(int(df_in_sorted.iloc[idx - 1]["sheet_row"]))
+                with st.spinner("삭제 및 재정렬 중..."):
+                    ws_in.delete_rows(int(df_in_sorted.iloc[idx - 1]["sheet_row"]))
+                    sync_sheet_sorted_by_date(ws_in, min_cols=5)
                 finish_and_return("✅ 입금 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
         elif d_type == "지출 장부" and not df_out_sorted.empty:
             opts = ["선택"] + df_out_sorted.apply(
                 lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('내용', ''))} · {format_won(r.get('지출액', 0))}",
                 axis=1,
             ).tolist()
-            idx = st.selectbox("삭제 내역", range(len(opts)), format_func=lambda x: opts[x])
+            idx = st.selectbox("삭제 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
             if st.button("🚨 삭제", type="primary", use_container_width=True) and idx > 0:
-                ws_out.delete_rows(int(df_out_sorted.iloc[idx - 1]["sheet_row"]))
+                with st.spinner("삭제 및 재정렬 중..."):
+                    ws_out.delete_rows(int(df_out_sorted.iloc[idx - 1]["sheet_row"]))
+                    sync_sheet_sorted_by_date(ws_out, min_cols=6)
                 finish_and_return("✅ 지출 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
