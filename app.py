@@ -179,7 +179,7 @@ st.html(
 )
 
 # ==========================================
-# 글로벌 CSS: Streamlit/GitHub 상하단 영역 제거 + 모바일 UI 최적화
+# 글로벌 CSS: 불필요 영역 제거 + 카드/사진/배지/버튼 정밀 보정
 # ==========================================
 st.markdown(
     f"""
@@ -212,6 +212,19 @@ st.markdown(
     section[data-testid="stSidebar"],
     button[data-testid="collapsedControl"] {{
         display: none !important;
+    }}
+
+    /* 숨김 마커가 차지하는 빈 세로 간격 완전 제거 */
+    div[data-testid="stElementContainer"]:has(.top-nav-marker),
+    div[data-testid="stElementContainer"]:has(.class-group-box),
+    div[data-testid="stElementContainer"]:has(.compact-member-card),
+    div.element-container:has(.top-nav-marker),
+    div.element-container:has(.class-group-box),
+    div.element-container:has(.compact-member-card) {{
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }}
 
     /* 상하좌우 여백 압축 및 가로 넘침 차단 */
@@ -378,99 +391,152 @@ st.markdown(
         color: #0366d6;
         font-weight: 800;
         font-size: 1.04rem;
-        margin-top: 8px;
+        margin-top: 4px;
         margin-bottom: 6px;
         border-left: 4px solid #0366d6;
     }}
 
-    /* 5. 반별 명단 & 출석 슬림 카드 (내부 강제 가로 1줄 유지) */
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) {{
+    /* 5. 개별 인원 & 출석 카드 (바깥 반 박스 class-group-box 는 절대 영향받지 않도록 분리!) */
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) {{
         padding: 6px 8px !important;
-        border-radius: 11px !important;
-        margin-bottom: 5px !important;
+        border-radius: 12px !important;
+        margin-bottom: 6px !important;
         border: 1px solid #dce4ec !important;
         background-color: #ffffff !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):hover {{
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)):hover {{
         background-color: #f8fbff !important;
         border-color: #0366d6 !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) div[data-testid="stHorizontalBlock"] {{
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) > div > div[data-testid="stVerticalBlock"] {{
+        gap: 0 !important;
+    }}
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] {{
         display: flex !important;
         flex-direction: row !important;
         flex-wrap: nowrap !important;
         align-items: center !important;
-        gap: 6px !important;
+        gap: 8px !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) div[data-testid="stHorizontalBlock"] > div[data-testid="column"],
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+    /* 카드 내부 1열(사진) : 최소 68px 확보해 사진 찌그러짐 & 배지 줄바꿈 방지 */
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(1),
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(1) {{
+        flex: 0 0 auto !important;
+        min-width: 68px !important;
+        width: auto !important;
+    }}
+    /* 카드 내부 2열(이름 또는 출석 토글) : 남은 폭 모두 사용 */
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2),
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(2) {{
+        flex: 1 1 auto !important;
         min-width: 0 !important;
+        width: auto !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card) button {{
-        min-height: 36px !important;
-        height: 36px !important;
-        padding: 2px 6px !important;
-        font-size: 0.95rem !important;
+    /* 카드 내부 3열(✏️ 수정 버튼) : 고정 44px 확보해 아이콘 잘림 완전 차단 */
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(3),
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(3) {{
+        flex: 0 0 44px !important;
+        min-width: 44px !important;
+        width: 44px !important;
+    }}
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stButton"] {{
+        width: 42px !important;
+        display: flex !important;
+        justify-content: center !important;
+    }}
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) button {{
+        width: 42px !important;
+        min-width: 42px !important;
+        height: 42px !important;
+        min-height: 42px !important;
+        padding: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        overflow: visible !important;
+        border-radius: 10px !important;
+    }}
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) button p {{
+        margin: 0 !important;
+        padding: 0 !important;
+        font-size: 1.15rem !important;
+        line-height: 1 !important;
+        white-space: nowrap !important;
     }}
 
+    /* 네모칸에 꽉 차는 64x64 둥근 사각 프로필 사진 & 줄바꿈 없는 배지 */
     .member-photo-col {{
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 3px;
+        gap: 4px;
     }}
     .simple-avatar {{
-        width: 44px;
-        height: 44px;
-        border-radius: 50%;
-        object-fit: cover;
+        width: 64px !important;
+        height: 64px !important;
+        min-width: 64px !important;
+        min-height: 64px !important;
+        border-radius: 10px !important;
+        object-fit: cover !important;
+        object-position: center 20% !important;
         display: block;
+        flex-shrink: 0;
+        border: 1px solid #e2e8f0;
+        background-color: #f8fafc;
     }}
     .simple-avatar-icon {{
-        width: 44px;
-        height: 44px;
-        border-radius: 50%;
+        width: 64px !important;
+        height: 64px !important;
+        min-width: 64px !important;
+        min-height: 64px !important;
+        border-radius: 10px !important;
         background-color: #eef6ff;
+        border: 1px solid #dbeafe;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 21px;
+        font-size: 30px;
+        flex-shrink: 0;
     }}
     .photo-under-badge {{
-        font-size: 0.68rem;
+        display: inline-block;
+        font-size: 0.74rem;
         font-weight: 800;
         color: #b91c1c;
         background-color: #fee2e2;
         border: 1px solid #fca5a5;
         border-radius: 5px;
-        padding: 1px 4px;
+        padding: 2px 6px;
         text-align: center;
-        line-height: 1.15;
-        max-width: 100%;
-        word-break: keep-all;
+        line-height: 1.2;
+        white-space: nowrap !important;
+        word-break: keep-all !important;
+        width: max-content;
+        min-width: 64px;
+        box-sizing: border-box;
     }}
     .member-name-line {{
         display: flex;
         align-items: center;
-        min-height: 42px;
-        font-size: 1rem;
-        line-height: 1.2;
-        gap: 4px;
+        min-height: 64px;
+        font-size: 1.06rem;
+        line-height: 1.25;
+        gap: 5px;
         flex-wrap: wrap;
-        overflow-wrap: anywhere;
+        padding-left: 2px;
     }}
 
     /* 출석 토글 카드 정렬 */
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] {{
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card):not(:has(.class-group-box)) div[data-testid="stToggle"] {{
         padding: 0 !important;
         margin: 0 !important;
-        min-height: 42px !important;
+        min-height: 64px !important;
         display: flex;
         align-items: center;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card) div[data-testid="stToggle"] label p {{
-        font-size: 1rem !important;
+    div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card):not(:has(.class-group-box)) div[data-testid="stToggle"] label p {{
+        font-size: 1.05rem !important;
         font-weight: 800 !important;
         color: #111 !important;
     }}
@@ -566,22 +632,13 @@ st.markdown(
             padding: 0.85rem !important;
             max-width: 96vw !important;
         }}
-        .simple-avatar, .simple-avatar-icon {{
-            width: 38px;
-            height: 38px;
-            font-size: 18px;
-        }}
-        .member-name-line {{
-            min-height: 38px;
-            font-size: 0.95rem;
-        }}
         h2, h3, h4 {{
             margin-top: 0.2rem !important;
             margin-bottom: 0.4rem !important;
         }}
     }}
 
-    .top-nav-marker, .compact-member-card, .attendance-card {{
+    .top-nav-marker, .class-group-box, .compact-member-card, .attendance-card {{
         display: none;
     }}
     </style>
@@ -1483,7 +1540,6 @@ def edit_student_dialog(target_dict):
         gubun_choices = ["학생", "새친구", "선생님", "목사님", "전도사님", "비활성화 (직접입력)"]
         g_idx = 5 if is_already_inact else (gubun_choices.index(cur_gubun) if cur_gubun in gubun_choices else 0)
 
-        # 카메라 토글은 폼 바깥에 두어야 즉시 반응함
         use_cam_edit = st.toggle(
             "📷 카메라로 프로필 사진 촬영",
             value=False,
@@ -1691,6 +1747,8 @@ if st.session_state["current_menu"] == "🏫 반":
         active_in_group = len(group[~group["is_inactive"]])
 
         with st.container(border=True):
+            # 바깥 반 박스 표시자 (카드 CSS 간섭 차단)
+            st.markdown('<div class="class-group-box"></div>', unsafe_allow_html=True)
             st.markdown(
                 f"<div class='class-header'>{esc(c_name_str)} <span style='font-size:0.86rem; font-weight:600;'>(활성 {active_in_group}명)</span></div>",
                 unsafe_allow_html=True,
@@ -1726,7 +1784,7 @@ if st.session_state["current_menu"] == "🏫 반":
                             else f"<b>{esc(r['이름'])}</b>"
                         )
                         role_tag = (
-                            f"<span style='font-size:0.8rem; color:#0366d6;'>({esc(r_label)})</span>"
+                            f"<span style='font-size:0.82rem; color:#0366d6;'>({esc(r_label)})</span>"
                             if (not inact_flag and r_label != "학생")
                             else ""
                         )
@@ -1737,7 +1795,7 @@ if st.session_state["current_menu"] == "🏫 반":
                         with cols[j]:
                             with st.container(border=True):
                                 st.markdown('<div class="compact-member-card"></div>', unsafe_allow_html=True)
-                                c_photo_col, c_name_col, c_act_col = st.columns([1.2, 3.6, 1.1], gap="small")
+                                c_photo_col, c_name_col, c_act_col = st.columns([1.4, 3.2, 1.0], gap="small")
                                 with c_photo_col:
                                     if p_url.startswith("http"):
                                         avatar_html = f'<img src="{p_url}" loading="lazy" class="simple-avatar">'
@@ -1757,7 +1815,6 @@ if st.session_state["current_menu"] == "🏫 반":
                                         "✏️",
                                         key=f"btn_dtl_{current_year}_{r['sheet_row']}",
                                         help="수정 및 상세",
-                                        use_container_width=True,
                                     ):
                                         edit_student_dialog(r.to_dict())
 
@@ -1886,7 +1943,7 @@ elif st.session_state["current_menu"] == "✅ 출석":
                             with cols[j]:
                                 with st.container(border=True):
                                     st.markdown('<div class="compact-member-card attendance-card"></div>', unsafe_allow_html=True)
-                                    c_img_col, c_tgl_col = st.columns([1.2, 4.5], gap="small")
+                                    c_img_col, c_tgl_col = st.columns([1.4, 4.2], gap="small")
                                     with c_img_col:
                                         if p_url.startswith("http"):
                                             av_html = f'<img src="{p_url}" loading="lazy" class="simple-avatar">'
@@ -1922,7 +1979,6 @@ elif st.session_state["current_menu"] == "✅ 출석":
                     if cells_to_update:
                         chunked_update(ws, cells_to_update)
 
-                # 반 필터 여부와 관계없이 전체 부서 기준으로 정확한 통계 합산
                 valid_df = df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
                 if sel_w not in valid_df.columns:
                     valid_df[sel_w] = ""
@@ -2115,7 +2171,11 @@ elif st.session_state["current_menu"] == "🎂 생일":
             is_this_month = m == curr_month
             with cols[col_idx]:
                 with st.container(border=True):
-                    badge = " <span style='font-size:0.75rem; background:#dbeafe; color:#1d4ed8; padding:2px 6px; border-radius:999px;'>이번 달</span>" if is_this_month else ""
+                    badge = (
+                        " <span style='font-size:0.75rem; background:#dbeafe; color:#1d4ed8; padding:2px 6px; border-radius:999px;'>이번 달</span>"
+                        if is_this_month
+                        else ""
+                    )
                     st.markdown(f"<h5 style='color:#0366d6; margin:0 0 6px 0;'>📅 {m}월{badge}</h5>", unsafe_allow_html=True)
                     month_data = b_map[m]
                     if month_data:
@@ -2714,7 +2774,6 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                 st.caption(f"조회 건수: {len(disp_sorted)}건 / 기간 합계: **{format_won(disp_sorted['비용_num'].sum())}**")
                 st.dataframe(disp_r, use_container_width=True, hide_index=True)
 
-                # 영수증 사진 모아보기
                 if "영수증사진" in disp_sorted.columns:
                     rcpt_with_img = disp_sorted[disp_sorted["영수증사진"].apply(lambda x: normalize_media_url(x).startswith("http"))]
                     if not rcpt_with_img.empty:
@@ -2738,7 +2797,6 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                         m_sum["집행 금액"] = m_sum["집행 금액"].apply(format_won)
                         st.dataframe(m_sum, use_container_width=True, hide_index=True)
 
-                # 인쇄/PDF용 보고서 HTML 생성 (항상 날짜 오름차순)
                 report_r = filtered_r.sort_values(by=["날짜_sort", "sheet_row"], ascending=[True, True])
                 filtered_sum = int(report_r["비용_num"].sum())
                 html_rcpt = (
@@ -2960,7 +3018,6 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
             else:
                 st.info("지출 내역이 없습니다.")
 
-        # 회비 지출 영수증 모아보기
         if not df_out_sorted.empty and "영수증사진" in df_out_sorted.columns:
             out_with_img = df_out_sorted[df_out_sorted["영수증사진"].apply(lambda x: normalize_media_url(x).startswith("http"))]
             if not out_with_img.empty:
@@ -2973,7 +3030,6 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                             unsafe_allow_html=True,
                         )
 
-        # 회비장부 전체 인쇄/PDF 보고서 (HTML)
         html_ledger = (
             "<html><head><meta charset='utf-8'><title>교사 회비 사용내역 보고서</title><style>"
             "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;margin:30px;color:#222;} "
