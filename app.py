@@ -13,7 +13,7 @@ import gc
 import html
 
 # ==========================================
-# 1. 전역 설정 및 상태 초기화
+# 1. 전역 설정 및 연도/상태 초기화
 # ==========================================
 st.set_page_config(
     page_title="슈팅스타 통합관리",
@@ -92,7 +92,7 @@ def calc_current_week_num(base_start_date: datetime.date) -> int:
     return max(1, min(52, (diff_days // 7) + 1))
 
 
-# ✅ 저장 완료 후 라디오 탭 자동 이동 및 첨부파일 초기화 (위젯 생성 전 최상단 처리)
+# 저장 완료 후 조회 탭 이동 및 첨부파일 초기화 (위젯 생성 전 최상단 처리)
 if "_pending_sub" in st.session_state:
     _sk, _sv = st.session_state.pop("_pending_sub")
     st.session_state[_sk] = _sv
@@ -166,7 +166,6 @@ def render_year_switcher(prefix: str = ""):
 
 
 def render_sub_radio(state_key: str, options: list) -> str:
-    """상태 변수와 라디오 위젯을 안전하게 동기화하는 공통 하위 메뉴"""
     cur_val = st.session_state.get(state_key, options[0])
     if cur_val not in options:
         cur_val = options[0]
@@ -207,12 +206,12 @@ st.html(
 )
 
 # ==========================================
-# 글로벌 CSS: 불필요 영역 숨김 + 메뉴 구분 + 반응형 카드/사진/배지/버튼
+# 글로벌 CSS: 불필요 영역 제거 + 메뉴 구분 + 반응형 카드/사진/배지/버튼
 # ==========================================
 st.markdown(
     f"""
     <style>
-    /* 1. Streamlit Cloud 상단 헤더(GitHub/Share/Fork/툴바) 및 하단 배지 완전 제거 */
+    /* 1. Streamlit Cloud 상단 헤더(GitHub/Share/Fork/툴바) 및 하단 배지 완전 숨김 */
     header[data-testid="stHeader"],
     div[data-testid="stToolbar"],
     div[data-testid="stDecoration"],
@@ -227,7 +226,7 @@ st.markdown(
     }}
     section[data-testid="stSidebar"], button[data-testid="collapsedControl"] {{ display: none !important; }}
 
-    /* 마커가 차지하는 빈 세로 간격 제거 */
+    /* 숨김 마커의 빈 세로 공간 제거 */
     div[data-testid="stElementContainer"]:has(.top-nav-marker),
     div[data-testid="stElementContainer"]:has(.class-group-box),
     div[data-testid="stElementContainer"]:has(.compact-member-card),
@@ -250,7 +249,7 @@ st.markdown(
     }}
     button {{ min-height: 38px !important; border-radius: 10px !important; font-weight: 700 !important; }}
 
-    /* 2. 상단 구분형 네비게이션 바 */
+    /* 2. 구분형 상단 네비게이션 바 */
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) {{
         background: linear-gradient(180deg, #eff6ff 0%, #f8fbff 100%) !important;
         border: 1.5px solid #bfdbfe !important; border-radius: 14px !important;
@@ -380,7 +379,7 @@ st.markdown(
         font-size: 1.05rem !important; font-weight: 800 !important; color: #111 !important;
     }}
 
-    /* 6. 행사 사진 균일 격자 (들쭉날쭉 방지) */
+    /* 6. 행사 사진 균일 격자 */
     .event-photo-grid {{
         display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
         gap: 8px; width: 100%; margin-top: 8px;
@@ -397,7 +396,6 @@ st.markdown(
     .video-box {{ width: 100%; background: #000; border-radius: 10px; overflow: hidden; margin: 8px 0; }}
     .video-box iframe, .video-box video {{ width: 100%; height: 220px; max-height: 55vh; object-fit: contain; border: none; display: block; }}
 
-    /* 첨부 파일 확인 배지 */
     .staged-box {{
         background: #ecfdf5; border: 1px solid #86efac; border-radius: 9px;
         padding: 6px 10px; font-size: 0.85rem; color: #166534; font-weight: 700; margin: 4px 0 8px 0;
@@ -479,7 +477,7 @@ if not GOOGLE_PROXY_URL:
     st.stop()
 
 # ==========================================
-# 3. 공통 유틸리티 및 모바일 안정형 사진 첨부
+# 3. 공통 유틸리티, 안정형 사진 첨부, A4 보고서 생성
 # ==========================================
 def switch_menu_callback(menu_name, class_filter=None):
     if menu_name in FINANCE_MENUS and not is_admin_user:
@@ -696,9 +694,7 @@ def clean_person_name_for_match(name: str) -> str:
 def get_class_display_title(raw_class: str, df_all: pd.DataFrame, cls_col: str) -> str:
     """반 이름 옆에 담임선생님 자동 표시 -> 예: '1-1 (홍길동 선생님)'"""
     c_str = safe_str(raw_class)
-    if not c_str:
-        return ""
-    if "(" in c_str and ")" in c_str:
+    if not c_str or ("(" in c_str and ")" in c_str):
         return c_str
     if any(k in c_str for k in ["선생님", "교사", "교역자", "목사", "전도사", "임원"]):
         return c_str
@@ -709,16 +705,18 @@ def get_class_display_title(raw_class: str, df_all: pd.DataFrame, cls_col: str) 
     if active_teachers.empty:
         return c_str
 
-    # 1) 같은 반(학년(담임))에 등록된 선생님
     same_cls = active_teachers[active_teachers[cls_col].astype(str).str.strip() == c_str]
     found_names = [safe_str(n) for n in same_cls["이름"].tolist() if safe_str(n)]
 
-    # 2) 별도 교사 그룹에 있고 비고에 해당 반명이 적힌 경우
     if not found_names:
         c_compact = c_str.replace(" ", "")
         for _, tr in active_teachers.iterrows():
             memo_txt = safe_str(tr.get("combined_memo", "")).replace(" ", "")
-            if c_compact and (f"{c_compact}담임" in memo_txt or f"{c_compact}반" in memo_txt or re.search(rf"(^|[^0-9]){re.escape(c_compact)}($|[^0-9])", memo_txt)):
+            if c_compact and (
+                f"{c_compact}담임" in memo_txt
+                or f"{c_compact}반" in memo_txt
+                or re.search(rf"(^|[^0-9]){re.escape(c_compact)}($|[^0-9])", memo_txt)
+            ):
                 nm = safe_str(tr.get("이름", ""))
                 if nm and nm not in found_names:
                     found_names.append(nm)
@@ -730,11 +728,7 @@ def get_class_display_title(raw_class: str, df_all: pd.DataFrame, cls_col: str) 
 
 
 def photo_picker_stable(upload_label: str, camera_label: str, key_prefix: str, multiple: bool = False):
-    """
-    모바일 앨범 첨부 유실 방지 업로더 (반드시 st.form 바깥에서 호출).
-    - type=None으로 모바일(iOS HEIC/안드로이드 갤러리) 파일 차단 현상 제거
-    - 선택 즉시 바이트 데이터를 session_state에 보관해 리런 시에도 첨부가 유지됨
-    """
+    """모바일 앨범 1회 선택 즉시 첨부 보장 (반드시 st.form 바깥에서 호출)"""
     ver = st.session_state.get(f"_upver_{key_prefix}", 0)
     stage_key = f"_staged_{key_prefix}"
     cam_tog_key = f"_camtog_{key_prefix}"
@@ -772,7 +766,9 @@ def photo_picker_stable(upload_label: str, camera_label: str, key_prefix: str, m
 
         if staged_list:
             c_st1, c_st2 = st.columns([3.2, 1.0], gap="small")
-            names_preview = ", ".join([x["name"] for x in staged_list[:3]]) + (f" 외 {len(staged_list) - 3}건" if len(staged_list) > 3 else "")
+            names_preview = ", ".join([x["name"] for x in staged_list[:3]]) + (
+                f" 외 {len(staged_list) - 3}건" if len(staged_list) > 3 else ""
+            )
             c_st1.markdown(
                 f"<div class='staged-box'>✅ 첨부 완료 ({len(staged_list)}개): {esc(names_preview)}</div>",
                 unsafe_allow_html=True,
@@ -782,7 +778,6 @@ def photo_picker_stable(upload_label: str, camera_label: str, key_prefix: str, m
                 st.rerun()
         return staged_list
 
-    # 단일 파일 모드
     incoming_single = cam_file if cam_file is not None else uploaded
     if incoming_single is not None:
         try:
@@ -811,26 +806,19 @@ def photo_picker_stable(upload_label: str, camera_label: str, key_prefix: str, m
 
 
 def upload_staged_media(media_item, label_name: str) -> str:
-    """세션에 보관된 미디어 dict(name, type, data)를 프록시로 안전하게 업로드"""
     if not media_item or not isinstance(media_item, dict):
         return ""
     raw_bytes = media_item.get("data")
     if not raw_bytes or len(raw_bytes) < 16:
         return ""
 
-    img = None
-    buf = None
-    file_data = raw_bytes
-    b64 = None
-    payload = None
+    img, buf, file_data, b64, payload = None, None, raw_bytes, None, None
     try:
         orig_name = safe_str(media_item.get("name", "")) or "photo.jpg"
         orig_ext = "." + orig_name.split(".")[-1].strip().lower() if "." in orig_name else ".jpg"
         clean_name = re.sub(r"[^a-zA-Z0-9ㄱ-ㅣ가-힣_-]", "", str(label_name).strip()) or "첨부파일"
-        unique_id = str(uuid.uuid4())[:5]
-        final_filename = f"{clean_name}_{int(time.time())}_{unique_id}{orig_ext}"
+        final_filename = f"{clean_name}_{int(time.time())}_{str(uuid.uuid4())[:5]}{orig_ext}"
         safe_mime_type = safe_str(media_item.get("type", "")) or "image/jpeg"
-
         is_vid = safe_mime_type.startswith("video") or any(ext in orig_ext for ext in [".mp4", ".mov", ".m4v", ".webm"])
 
         if not is_vid:
@@ -918,7 +906,7 @@ def chunked_update(worksheet, cells, chunk_size=200):
 
 
 def sync_sheet_sorted_by_date(ws_target, min_cols: int = 5, date_col_name: str = "날짜", num_col_name: str = "번호"):
-    """시트 전체를 날짜 오름차순으로 정렬하고 번호(1, 2, 3...) 자동 재부여"""
+    """구글 시트를 날짜 오름차순으로 정렬하고 번호(1, 2, 3...) 자동 재부여"""
     if ws_target is None:
         return
     all_vals = ws_target.get_all_values()
@@ -957,17 +945,115 @@ def sync_sheet_sorted_by_date(ws_target, min_cols: int = 5, date_col_name: str =
 
 
 def finish_and_return(msg: str, next_sub_key: str = None, next_sub_val: str = None, reset_media_keys=None):
-    """저장 완료 후 안전하게 조회 화면 이동 + 첨부 캐시 정리 + 즉시 리런"""
     if next_sub_key and next_sub_val is not None:
         st.session_state["_pending_sub"] = (next_sub_key, next_sub_val)
     if reset_media_keys:
-        st.session_state["_pending_media_reset"] = [reset_media_keys] if isinstance(reset_media_keys, str) else list(reset_media_keys)
+        st.session_state["_pending_media_reset"] = (
+            [reset_media_keys] if isinstance(reset_media_keys, str) else list(reset_media_keys)
+        )
     st.session_state["last_sync_time"] = datetime.datetime.now().strftime("%H:%M:%S")
     st.toast(msg, icon="✅")
     st.success(msg)
     st.cache_data.clear()
     time.sleep(0.5)
     st.rerun()
+
+
+def build_event_a4_html(rows_df: pd.DataFrame, doc_title: str, get_photo_fn, include_summary: bool = True) -> str:
+    """
+    A4 용지 규격(210mm) 고정 HTML 보고서:
+    - 화면에서도 A4 폭으로 중앙 배치(넓은 모니터에서 사진 늘어짐/커짐 방지)
+    - 1페이지: 1월→12월 행사 요약표 (날짜·행사명 글자 넘침 방지)
+    - 이후 페이지: 행사 1건당 A4 1장씩 독립 배치 + 사진 개수별 자동 크기 맞춤(잘림 없음)
+    """
+    parts = [
+        "<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'>",
+        f"<title>{esc(doc_title)}</title><style>",
+        "@page { size: A4 portrait; margin: 12mm; }",
+        "* { box-sizing: border-box; }",
+        "body { font-family: 'Malgun Gothic','Apple SD Gothic Neo',sans-serif; color: #1e293b; margin: 0; padding: 16px 10px 40px 10px; background: #e2e8f0; }",
+        ".toolbar { max-width: 210mm; margin: 0 auto 12px auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; }",
+        ".toolbar-hint { font-size: 12px; color: #334155; }",
+        ".print-btn { background: #0366d6; color: #fff; border: none; padding: 9px 18px; border-radius: 7px; font-weight: 700; cursor: pointer; font-size: 13px; }",
+        ".a4-page { width: 210mm; max-width: 100%; min-height: 280mm; margin: 0 auto 18px auto; padding: 14mm 13mm; background: #ffffff; border-radius: 6px; box-shadow: 0 4px 14px rgba(15,23,42,0.12); page-break-after: always; break-after: page; }",
+        ".a4-page:last-child { page-break-after: auto; break-after: auto; margin-bottom: 0; }",
+        "h1 { text-align: center; color: #0366d6; font-size: 19px; margin: 0 0 14px 0; padding-bottom: 8px; border-bottom: 2px solid #0366d6; }",
+        "table.summary-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }",
+        "table.summary-tbl th, table.summary-tbl td { border: 1px solid #cbd5e1; padding: 6px 7px; vertical-align: middle; line-height: 1.35; }",
+        "table.summary-tbl th { background: #eff6ff; color: #1e3a8a; font-size: 12px; text-align: center; }",
+        "table.summary-tbl td.col-no { width: 7%; text-align: center; font-size: 11px; color: #64748b; }",
+        "table.summary-tbl td.col-date { width: 17%; text-align: center; white-space: nowrap; font-size: 11px; color: #334155; }",
+        "table.summary-tbl td.col-title { width: 28%; font-size: 11.5px; font-weight: 700; word-break: keep-all; overflow-wrap: break-word; }",
+        "table.summary-tbl td.col-desc { width: 48%; font-size: 11px; word-break: break-word; color: #334155; }",
+        "tr { break-inside: avoid; page-break-inside: avoid; }",
+        ".ev-header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; background: #f1f8ff; border-left: 5px solid #0366d6; padding: 9px 12px; border-radius: 6px; margin-bottom: 10px; }",
+        ".ev-title { font-size: 16px; font-weight: 800; color: #0b4ea2; word-break: keep-all; }",
+        ".ev-date { font-size: 12px; font-weight: 700; color: #475569; white-space: nowrap; }",
+        ".ev-body { font-size: 12.5px; line-height: 1.55; margin: 0 2px 8px 2px; white-space: pre-wrap; word-break: break-word; color: #1e293b; }",
+        ".ev-notice { font-size: 11.5px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 6px 9px; border-radius: 5px; margin-bottom: 10px; }",
+        ".photo-grid { display: grid; gap: 8px; margin-top: 10px; width: 100%; }",
+        ".photo-grid.cnt-1 { grid-template-columns: 1fr; max-width: 420px; margin-left: auto; margin-right: auto; }",
+        ".photo-grid.cnt-2 { grid-template-columns: repeat(2, 1fr); }",
+        ".photo-grid.cnt-3 { grid-template-columns: repeat(3, 1fr); }",
+        ".photo-card { break-inside: avoid; page-break-inside: avoid; border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; background: #f8fafc; display: flex; align-items: center; justify-content: center; padding: 2px; }",
+        ".photo-grid.cnt-1 .photo-card { height: 270px; }",
+        ".photo-grid.cnt-2 .photo-card { height: 185px; }",
+        ".photo-grid.cnt-3 .photo-card { height: 145px; }",
+        ".photo-grid.compact .photo-card { height: 115px; }",
+        ".photo-card img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; }",
+        ".vid-note { font-size: 11px; color: #475569; margin-top: 10px; padding-top: 6px; border-top: 1px dashed #cbd5e1; }",
+        "@media print { body { background: #fff; padding: 0; } .no-print { display: none !important; } .a4-page { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; border-radius: 0; } }",
+        "</style></head><body>",
+        "<div class='toolbar no-print'><span class='toolbar-hint'>💡 행사 1건당 A4 1페이지씩 구성되었습니다.</span>"
+        "<button class='print-btn' onclick='window.print()'>🖨️ A4 인쇄 / PDF 저장</button></div>",
+    ]
+
+    if include_summary:
+        parts.append(
+            "<div class='a4-page'>"
+            f"<h1>{esc(doc_title)}</h1>"
+            "<table class='summary-tbl'><thead><tr>"
+            "<th style='width:7%;'>번호</th><th style='width:17%;'>날짜</th>"
+            "<th style='width:28%;'>행사명</th><th style='width:48%;'>세부내용</th>"
+            "</tr></thead><tbody>"
+        )
+        for idx_s, (_, r_e) in enumerate(rows_df.iterrows(), start=1):
+            desc_txt = safe_str(r_e.get("세부내용", ""))
+            desc_short = desc_txt[:95] + ("..." if len(desc_txt) > 95 else "")
+            parts.append(
+                f"<tr><td class='col-no'>{idx_s}</td><td class='col-date'>{esc(r_e.get('날짜', ''))}</td>"
+                f"<td class='col-title'>{esc(r_e.get('활동명', ''))}</td><td class='col-desc'>{esc(desc_short)}</td></tr>"
+            )
+        parts.append("</tbody></table></div>")
+
+    total_ev = len(rows_df)
+    for idx_ev, (_, r_e) in enumerate(rows_df.iterrows(), start=1):
+        all_urls = [get_photo_fn(r_e, i) for i in range(1, 16) if get_photo_fn(r_e, i).startswith("http")]
+        img_urls = [normalize_media_url(u) for u in all_urls if not is_video_url(u)]
+        vid_urls = [normalize_media_url(u) for u in all_urls if is_video_url(u)]
+
+        num_prefix = f"{idx_ev}. " if total_ev > 1 else ""
+        parts.append(
+            "<div class='a4-page'>"
+            f"<div class='ev-header'><span class='ev-title'>{num_prefix}{esc(r_e.get('활동명', ''))}</span>"
+            f"<span class='ev-date'>📅 {esc(r_e.get('날짜', ''))}</span></div>"
+        )
+        if safe_str(r_e.get("세부내용", "")):
+            parts.append(f"<div class='ev-body'>{esc(r_e.get('세부내용', ''))}</div>")
+        if safe_str(r_e.get("공지사항", "")):
+            parts.append(f"<div class='ev-notice'><strong>📢 공지:</strong> {esc(r_e.get('공지사항', ''))}</div>")
+
+        n_img = len(img_urls)
+        if n_img > 0:
+            g_cls = "photo-grid cnt-1" if n_img == 1 else ("photo-grid cnt-2" if n_img <= 4 else ("photo-grid cnt-3" if n_img <= 9 else "photo-grid cnt-3 compact"))
+            parts.append(f"<div class='{g_cls}'>" + "".join([f"<div class='photo-card'><img src='{iu}' alt='행사 사진'></div>" for iu in img_urls]) + "</div>")
+        if vid_urls:
+            vid_links = " | ".join([f"<a href='{vu}' target='_blank'>동영상 {i}</a>" for i, vu in enumerate(vid_urls, 1)])
+            parts.append(f"<div class='vid-note'>🎬 첨부 동영상: {vid_links}</div>")
+        parts.append("</div>")
+
+    parts.append("</body></html>")
+    return "".join(parts)
 
 
 # ==========================================
@@ -1092,19 +1178,11 @@ def append_member_record(
 
     field_vals = {
         "학생ID": f"S{current_year[2:]}-{str(uuid.uuid4())[:4].upper()}",
-        "이름": clean_nm,
-        "학년(담임)": clean_cls,
-        "반": clean_cls,
-        "생년월일": safe_str(birth_str),
-        "구분": safe_str(gubun) or "학생",
-        "학교상태": safe_str(gubun) or "학생",
-        "등록일": safe_str(reg_date_str) or today_str,
-        "변동일": today_str if is_inactive_flag else "",
-        "학교": safe_str(school),
-        "비고1": safe_str(memo1),
-        "비고2": safe_str(memo2),
-        "비고": safe_str(memo1),
-        "사진": p_url,
+        "이름": clean_nm, "학년(담임)": clean_cls, "반": clean_cls,
+        "생년월일": safe_str(birth_str), "구분": safe_str(gubun) or "학생", "학교상태": safe_str(gubun) or "학생",
+        "등록일": safe_str(reg_date_str) or today_str, "변동일": today_str if is_inactive_flag else "",
+        "학교": safe_str(school), "비고1": safe_str(memo1), "비고2": safe_str(memo2),
+        "비고": safe_str(memo1), "사진": p_url,
     }
     for k, v in field_vals.items():
         if k in h_map:
@@ -1931,96 +2009,39 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
         match = df_act[df_act["sheet_row"] == row_id]
         return f"{safe_str(match.iloc[0].get('날짜', ''))} | {safe_str(match.iloc[0].get('활동명', ''))}" if not match.empty else "알 수 없음"
 
+    # 1월부터 순서대로 (날짜 오름차순) 정렬
     sorted_act_df = pd.DataFrame()
     if not df_act.empty and "날짜" in df_act.columns:
         sorted_act_df = df_act.copy()
-        sorted_act_df["sort_date"] = pd.to_datetime(sorted_act_df["날짜"], errors="coerce")
-        sorted_act_df = sorted_act_df.sort_values(by=["sort_date", "sheet_row"], ascending=[False, False])
+        sorted_act_df["sort_date"] = sorted_act_df["날짜"].apply(parse_date_for_sort)
+        sorted_act_df = sorted_act_df.sort_values(by=["sort_date", "sheet_row"], ascending=[True, True]).reset_index(drop=True)
 
     if e_sub == "📂 보기 및 PDF":
         if not sorted_act_df.empty:
-            # A4 연속 출력 HTML (사진 균일 격자 + 사진 잘림 방지 + 날짜/행사명 글자 넘침 방지)
-            html_event = (
-                "<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'>"
-                f"<title>{current_year}년 슈팅스타 유년부 행사 기록</title><style>"
-                "@page { size: A4 portrait; margin: 14mm 12mm; }"
-                "body { font-family: 'Malgun Gothic','Apple SD Gothic Neo',sans-serif; color: #1e293b; margin: 0; padding: 16px; background: #fff; }"
-                ".print-bar { text-align: right; margin-bottom: 12px; }"
-                ".print-btn { background: #0366d6; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; }"
-                "h1 { text-align: center; color: #0366d6; font-size: 20px; margin: 0 0 14px 0; padding-bottom: 8px; border-bottom: 2px solid #0366d6; }"
-                "h2 { font-size: 15px; color: #0b4ea2; margin: 18px 0 8px 0; }"
-                "table.summary-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 20px; }"
-                "table.summary-tbl th, table.summary-tbl td { border: 1px solid #cbd5e1; padding: 6px 7px; vertical-align: middle; line-height: 1.35; }"
-                "table.summary-tbl th { background: #eff6ff; color: #1e3a8a; font-size: 12px; text-align: center; }"
-                "table.summary-tbl td.col-date { width: 18%; text-align: center; white-space: nowrap; font-size: 11px; color: #334155; }"
-                "table.summary-tbl td.col-title { width: 28%; font-size: 11.5px; font-weight: 700; word-break: keep-all; overflow-wrap: break-word; }"
-                "table.summary-tbl td.col-desc { width: 54%; font-size: 11.5px; word-break: break-word; }"
-                "tr { break-inside: avoid; page-break-inside: avoid; }"
-                ".event-section { margin-top: 16px; padding-top: 12px; border-top: 1.5px solid #dbeafe; }"
-                ".event-head { break-inside: avoid; break-after: avoid; page-break-after: avoid; margin-bottom: 8px; }"
-                ".event-title-bar { display: flex; justify-content: space-between; align-items: baseline; background: #f1f8ff; border-left: 4px solid #0366d6; padding: 6px 10px; border-radius: 4px; }"
-                ".event-title-bar .et { font-size: 14px; font-weight: 800; color: #0b4ea2; word-break: keep-all; }"
-                ".event-title-bar .ed { font-size: 11.5px; color: #475569; white-space: nowrap; margin-left: 8px; }"
-                ".event-body { font-size: 12px; line-height: 1.5; margin: 6px 2px; white-space: pre-wrap; word-break: break-word; }"
-                ".event-notice { font-size: 11.5px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 5px 8px; border-radius: 4px; margin: 4px 0 8px 0; }"
-                ".photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }"
-                ".photo-grid.two-col { grid-template-columns: repeat(2, 1fr); }"
-                ".photo-card { break-inside: avoid; page-break-inside: avoid; border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; background: #f8fafc; height: 160px; }"
-                ".photo-grid.two-col .photo-card { height: 210px; }"
-                ".photo-card img { width: 100%; height: 100%; object-fit: cover; display: block; }"
-                ".vid-note { font-size: 11px; color: #475569; margin-top: 6px; }"
-                "@media print { body { padding: 0; } .no-print { display: none !important; } }"
-                "</style></head><body>"
-                "<div class='print-bar no-print'><button class='print-btn' onclick='window.print()'>🖨️ A4 인쇄 / PDF 저장</button></div>"
-                f"<h1>{current_year}년 슈팅스타 유년부 행사 기록 보고서</h1>"
-                "<h2>📋 행사 일정 요약</h2>"
-                "<table class='summary-tbl'><thead><tr><th style='width:18%;'>날짜</th><th style='width:28%;'>행사명</th><th style='width:54%;'>세부내용</th></tr></thead><tbody>"
+            html_event_all = build_event_a4_html(
+                sorted_act_df,
+                f"{current_year}년 슈팅스타 유년부 행사 기록 보고서",
+                get_photo_url_safe,
+                include_summary=True,
             )
-            for _, r_e in sorted_act_df.iterrows():
-                desc_txt = safe_str(r_e.get("세부내용", ""))
-                desc_short = desc_txt[:110] + ("..." if len(desc_txt) > 110 else "")
-                html_event += f"<tr><td class='col-date'>{esc(r_e.get('날짜', ''))}</td><td class='col-title'>{esc(r_e.get('활동명', ''))}</td><td class='col-desc'>{esc(desc_short)}</td></tr>"
-            html_event += "</tbody></table><h2>📸 행사별 세부 내용 및 활동 사진</h2>"
-
-            for _, r_e in sorted_act_df.iterrows():
-                all_urls = [get_photo_url_safe(r_e, i) for i in range(1, 16) if get_photo_url_safe(r_e, i).startswith("http")]
-                img_urls = [normalize_media_url(u) for u in all_urls if not is_video_url(u)]
-                vid_urls = [normalize_media_url(u) for u in all_urls if is_video_url(u)]
-
-                html_event += (
-                    "<div class='event-section'><div class='event-head'>"
-                    f"<div class='event-title-bar'><span class='et'>{esc(r_e.get('활동명', ''))}</span><span class='ed'>{esc(r_e.get('날짜', ''))}</span></div>"
-                )
-                if safe_str(r_e.get("세부내용", "")):
-                    html_event += f"<div class='event-body'>{esc(r_e.get('세부내용', ''))}</div>"
-                if safe_str(r_e.get("공지사항", "")):
-                    html_event += f"<div class='event-notice'><strong>공지:</strong> {esc(r_e.get('공지사항', ''))}</div>"
-                html_event += "</div>"
-
-                if img_urls:
-                    grid_cls = "photo-grid two-col" if len(img_urls) <= 2 else "photo-grid"
-                    html_event += f"<div class='{grid_cls}'>" + "".join([f"<div class='photo-card'><img src='{iu}' alt='행사 사진'></div>" for iu in img_urls]) + "</div>"
-                if vid_urls:
-                    vid_links = " | ".join([f"<a href='{vu}' target='_blank'>동영상 {idx_v}</a>" for idx_v, vu in enumerate(vid_urls, 1)])
-                    html_event += f"<div class='vid-note'>🎬 첨부 동영상: {vid_links}</div>"
-                html_event += "</div>"
-            html_event += "</body></html>"
-
             st.download_button(
-                "📄 행사 보고서 다운로드 (A4 출력용 HTML · 사진 포함)",
-                data=html_event.encode("utf-8"),
+                "📄 전체 행사 A4 보고서 다운로드 (1월→12월 · 행사당 1페이지)",
+                data=html_event_all.encode("utf-8"),
                 file_name=f"{current_year}_행사기록_A4보고서.html",
                 mime="text/html",
                 use_container_width=True,
                 type="primary",
             )
 
-            for _, row in sorted_act_df.iterrows():
-                with st.expander(f"📅 {safe_str(row.get('날짜', ''))} | {safe_str(row.get('활동명', ''))}"):
+            for idx_row, row in sorted_act_df.iterrows():
+                ev_date_txt = safe_str(row.get("날짜", ""))
+                ev_name_txt = safe_str(row.get("활동명", ""))
+                with st.expander(f"📅 {ev_date_txt} | {ev_name_txt}"):
                     if safe_str(row.get("세부내용", "")):
                         st.write(f"**내용**: {safe_str(row.get('세부내용', ''))}")
                     if safe_str(row.get("공지사항", "")):
                         st.markdown(f"<span style='color:#d32f2f; font-weight:700;'>공지:</span> {esc(row.get('공지사항', ''))}", unsafe_allow_html=True)
+
                     v_urls = [get_photo_url_safe(row, i) for i in range(1, 16) if get_photo_url_safe(row, i).startswith("http")]
                     if v_urls:
                         img_parts, vid_parts = [], []
@@ -2036,13 +2057,25 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                                 img_parts.append(f'<a href="{clean_u}" target="_blank" class="event-photo-tile"><img src="{clean_u}" loading="lazy"></a>')
                         out_html = (f'<div class="event-photo-grid">{"".join(img_parts)}</div>' if img_parts else "") + "".join(vid_parts)
                         st.markdown(out_html, unsafe_allow_html=True)
+
+                    single_df = sorted_act_df.iloc[[idx_row]]
+                    single_html = build_event_a4_html(single_df, f"{ev_date_txt} {ev_name_txt}", get_photo_url_safe, include_summary=False)
+                    safe_fn = re.sub(r"[^a-zA-Z0-9ㄱ-ㅣ가-힣_-]", "_", f"{ev_date_txt}_{ev_name_txt}") or f"event_{idx_row + 1}"
+                    st.download_button(
+                        "🖨️ 이 행사만 A4 보고서 저장 (HTML)",
+                        data=single_html.encode("utf-8"),
+                        file_name=f"{safe_fn}.html",
+                        mime="text/html",
+                        key=f"dl_ev_single_{current_year}_{row['sheet_row']}",
+                        use_container_width=True,
+                    )
         else:
             st.info("등록된 행사 기록이 없습니다.")
 
     elif e_sub == "➕ 등록":
         if not sorted_act_df.empty:
-            with st.expander("📋 기존 등록된 행사 보기 (작성 기준 참고)", expanded=False):
-                for _, r_prev in sorted_act_df.head(5).iterrows():
+            with st.expander("📋 최근 등록된 행사 보기 (작성 기준 참고)", expanded=False):
+                for _, r_prev in sorted_act_df.tail(5).iterrows():
                     st.markdown(f"- **{safe_str(r_prev.get('날짜', ''))}** | {safe_str(r_prev.get('활동명', ''))} : {safe_str(r_prev.get('세부내용', ''))[:80]}")
 
         ev_add_key = f"new_e_{current_year}"
@@ -2076,7 +2109,7 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                     finish_and_return(f"✅ '{a_t.strip()}' 행사 등록 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ev_add_key)
 
     elif e_sub == "📝 수정" and not sorted_act_df.empty:
-        sel_edit = st.selectbox("수정할 행사", ["선택"] + sorted_act_df["sheet_row"].tolist(), format_func=format_event)
+        sel_edit = st.selectbox("수정할 행사 (1월→12월 순)", ["선택"] + sorted_act_df["sheet_row"].tolist(), format_func=format_event)
         if sel_edit != "선택":
             t_row_id = int(sel_edit)
             t_event = df_act[df_act["sheet_row"] == t_row_id].iloc[0]
@@ -2123,7 +2156,7 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                     finish_and_return(f"✅ '{e_t}' 행사 수정 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ev_ed_key)
 
     elif e_sub == "🚨 삭제" and not sorted_act_df.empty:
-        sel_del = st.selectbox("삭제할 행사", ["선택"] + sorted_act_df["sheet_row"].tolist(), format_func=format_event, key="del_e")
+        sel_del = st.selectbox("삭제할 행사 (1월→12월 순)", ["선택"] + sorted_act_df["sheet_row"].tolist(), format_func=format_event, key="del_e")
         if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and sel_del != "선택":
             ws_act.delete_rows(int(sel_del))
             finish_and_return("✅ 행사 삭제 완료!", "e_sub", "📂 보기 및 PDF")
@@ -2272,12 +2305,12 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                 html_rcpt = (
                     "<html><head><meta charset='utf-8'><title>슈팅스타 유년부 비용집행내역</title><style>"
                     "@page { size: A4 portrait; margin: 14mm 12mm; }"
-                    "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;margin:20px;color:#222;} h1,h2{text-align:center;color:#0366d6;} "
+                    "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;max-width:210mm;margin:20px auto;padding:12px;color:#222;} h1,h2{text-align:center;color:#0366d6;} "
                     ".summary{font-size:15px;font-weight:bold;text-align:right;margin-bottom:16px;border-bottom:2px solid #0366d6;padding-bottom:8px;} "
                     "table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:24px;} th,td{border:1px solid #ddd;padding:7px;font-size:12px;word-break:break-word;} th{background:#f1f8ff;} "
                     ".c{text-align:center;} .r{text-align:right;white-space:nowrap;} .d{text-align:center;white-space:nowrap;font-size:11px;} "
                     ".receipt-section{page-break-before:always;} .receipt-box{margin-bottom:22px;break-inside:avoid;border:1px solid #e2e8f0;padding:12px;border-radius:8px;text-align:center;} "
-                    ".receipt-box img{max-width:360px;width:60%;height:auto;display:block;margin:10px auto;border:1px solid #ddd;} @media print { body{margin:0;} }"
+                    ".receipt-box img{max-width:340px;max-height:420px;width:auto;height:auto;display:block;margin:10px auto;border:1px solid #ddd;} @media print { body{margin:0;padding:0;max-width:none;} }"
                     "</style></head><body>"
                     f"<h1>{current_year}년 슈팅스타 유년부 비용집행내역</h1>"
                     f"<div class='summary'>조회 기간: {s_date} ~ {e_date} &nbsp;|&nbsp; 총합계: {filtered_sum:,}원</div>"
@@ -2419,12 +2452,12 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
         html_ledger = (
             "<html><head><meta charset='utf-8'><title>교사 회비 사용내역 보고서</title><style>"
             "@page { size: A4 portrait; margin: 14mm 12mm; }"
-            "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;margin:20px;color:#222;} h1,h2{text-align:center;color:#0366d6;} "
+            "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;max-width:210mm;margin:20px auto;padding:12px;color:#222;} h1,h2{text-align:center;color:#0366d6;} "
             ".summary-box{padding:12px;background:#f1f8ff;border:1px solid #cce5ff;border-radius:8px;margin-bottom:20px;font-weight:bold;text-align:center;} "
             "table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:22px;} th,td{border:1px solid #ddd;padding:7px;font-size:12px;word-break:break-word;} th{background:#f1f8ff;} "
             ".c{text-align:center;} .r{text-align:right;white-space:nowrap;} .d{text-align:center;white-space:nowrap;font-size:11px;} "
             ".receipt-section{page-break-before:always;} .receipt-box{margin-bottom:22px;break-inside:avoid;border:1px solid #e2e8f0;padding:12px;border-radius:8px;text-align:center;} "
-            ".receipt-box img{max-width:360px;width:60%;height:auto;display:block;margin:10px auto;border:1px solid #ddd;} @media print { body{margin:0;} }"
+            ".receipt-box img{max-width:340px;max-height:420px;width:auto;height:auto;display:block;margin:10px auto;border:1px solid #ddd;} @media print { body{margin:0;padding:0;max-width:none;} }"
             "</style></head><body>"
             f"<h1>{current_year}년 교사 회비 사용내역 보고서</h1>"
             f"<div class='summary-box'>출력일: {datetime.date.today()} &nbsp;|&nbsp; 누적 수입: {format_won(total_in)} &nbsp;|&nbsp; 누적 지출: {format_won(total_out)} &nbsp;|&nbsp; 현재 잔액: {format_won(balance)}</div>"
