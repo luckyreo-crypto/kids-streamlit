@@ -1,0 +1,33 @@
+name: Keep Streamlit App Awake
+
+on:
+  schedule:
+    - cron: "30 22 * * *"
+    - cron: "30 10 * * *"
+  workflow_dispatch:
+
+jobs:
+  wake-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          pip install playwright
+          playwright install chromium
+      - run: |
+          python - << 'EOF'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b = p.chromium.launch(headless=True)
+              page = b.new_page()
+              page.goto("https://kids-app-u3rzr297wibdhmwqj8kngh.streamlit.app/", wait_until="domcontentloaded", timeout=60000)
+              page.wait_for_timeout(8000)
+              btn = page.locator("button:has-text('Yes, get this app back up')")
+              if btn.count() > 0:
+                  btn.first.click()
+                  page.wait_for_timeout(20000)
+              page.wait_for_timeout(6000)
+              b.close()
+          EOF
