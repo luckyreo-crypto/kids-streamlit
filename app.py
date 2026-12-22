@@ -2522,4 +2522,1482 @@ if st.session_state["current_menu"] == "🏫 반":
                 cols = st.columns(pc_cols, gap="small")
                 for j in range(pc_cols):
                     if i + j < len(members):
-                        _, r = membe
+                        _, r = members[i + j]
+                        inact = r["is_inactive"]
+                        if inact:
+                            icon = "🚫"
+                        elif r["role"] == "pastor":
+                            icon = "✝️"
+                        elif r["role"] == "teacher":
+                            icon = "🧑‍🏫"
+                        elif r["is_new_friend"]:
+                            icon = "🌱"
+                        else:
+                            icon = "👤"
+
+                        pu = normalize_media_url(r.get("사진", ""))
+                        if inact:
+                            nm_html = f"<del style='color:#888; font-weight:700;'>{esc(r['이름'])}</del>"
+                        else:
+                            nm_html = f"<b>{esc(r['이름'])}</b>"
+
+                        badges = ""
+                        if not inact:
+                            if safe_str(r.get("staff_pos", "")):
+                                badges += f"<span class='badge-pos'>{esc(r['staff_pos'])}</span>"
+                            if is_staff_grp and safe_str(r.get("assigned_class", "")):
+                                ar = r["assigned_role"] or "담임"
+                                b_cls = "badge-cls-sub" if ar == "보조" else "badge-cls"
+                                badges += f"<span class='{b_cls}'>{esc(r['assigned_class'])} {esc(ar)}</span>"
+                            elif not is_staff_grp and r["role_label"] != "학생":
+                                badges += f"<span class='badge-cls'>{esc(r['role_label'])}</span>"
+                        under_html = f"<div class='photo-under-badge'>{esc(r['inactive_text'])}</div>" if inact else ""
+
+                        with cols[j]:
+                            with st.container(border=True):
+                                st.markdown('<div class="compact-member-card"></div>', unsafe_allow_html=True)
+                                c_p, c_n, c_a = st.columns([1.2, 3.3, 0.9], gap="small")
+                                with c_p:
+                                    if pu.startswith("http"):
+                                        av = f'<img src="{pu}" loading="lazy" class="simple-avatar">'
+                                    else:
+                                        av = f'<div class="simple-avatar-icon">{icon}</div>'
+                                    st.markdown(f"<div class='member-photo-col'>{av}{under_html}</div>", unsafe_allow_html=True)
+                                with c_n:
+                                    st.markdown(f"<div class='member-name-line'>{nm_html}{badges}</div>", unsafe_allow_html=True)
+                                with c_a:
+                                    if st.button("✏️", key=f"bd_{current_year}_{r['sheet_row']}", help="상세 및 수정"):
+                                        edit_student_dialog(r.to_dict())
+
+            if not is_staff_grp:
+                with st.expander(f"➕ '{cls_title}' 새친구 빠른 추가"):
+                    with st.form(f"qa_{current_year}_{cls_idx}"):
+                        qn, qb = st.columns([3, 2], gap="small")
+                        new_n = qn.text_input("이름", placeholder="새친구 이름 입력", label_visibility="collapsed")
+                        new_bd = qb.date_input(
+                            "생일",
+                            value=datetime.date(2020, 1, 1),
+                            min_value=datetime.date(1920, 1, 1),
+                            max_value=datetime.date.today(),
+                            label_visibility="collapsed",
+                        ).strftime("%Y-%m-%d")
+                        if st.form_submit_button("등록", type="primary", use_container_width=True):
+                            if not new_n.strip():
+                                st.error("이름을 입력해주세요.")
+                            else:
+                                try:
+                                    with st.spinner("등록 중..."):
+                                        append_member_record(
+                                            ws,
+                                            headers,
+                                            {"이름": new_n.strip(), "소속": cls_str, "구분": "새친구", "생년월일": new_bd},
+                                        )
+                                    finish_and_return(f"✅ '{new_n.strip()}' 님이 {cls_title} 새친구로 등록되었습니다.")
+                                except Exception as err:
+                                    st.error(f"❌ 등록 실패: {format_api_error(err)}")
+
+elif st.session_state["current_menu"] == "✅ 출석":
+    st.markdown(f"#### ✅ {current_year}년 주간 출석 체크")
+    att_classes = sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
+    att_map = {c: get_class_display_title(c, df, class_col) for c in att_classes}
+    att_opts = ["전체보기"] + att_classes
+    def_ci = att_opts.index(st.session_state["att_focus_class"]) if st.session_state["att_focus_class"] in att_opts else 0
+
+    with st.container(border=True):
+        c1, c2 = st.columns(2, gap="small")
+        with c1:
+            sel_w_raw = st.selectbox(
+                "출석 주차 / 기준일",
+                extended_weeks_list,
+                index=calc_current_week_num(start_date) - 1,
+                format_func=lambda x: week_display_map.get(x, x),
+            )
+            if sel_w_raw == "✏️ 직접 입력 (새 날짜)":
+                target_date = st.date_input("새로운 날짜 선택", datetime.date.today())
+                sel_w = target_date.strftime("%Y-%m-%d")
+            else:
+                sel_w = sel_w_raw
+                target_date = get_date_from_week_str(sel_w_raw)
+        with c2:
+            sel_class = st.selectbox(
+                "반 필터",
+                att_opts,
+                index=def_ci,
+                format_func=lambda x: "전체보기" if x == "전체보기" else att_map.get(x, x),
+            )
+            st.session_state["att_focus_class"] = sel_class
+            show_inact_att = st.checkbox("👀 비활성 포함 전체명단 표시", value=False)
+
+    att_df = df.copy() if show_inact_att else df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
+    if sel_class != "전체보기":
+        att_df = att_df[att_df[class_col] == sel_class]
+    if sel_w not in att_df.columns:
+        att_df[sel_w] = ""
+
+    ui_s = att_df[att_df["role"] == "student"]
+    ui_t = att_df[att_df["role"].isin(["teacher", "pastor"])]
+    s_p = len(ui_s[ui_s[sel_w].astype(str).str.strip() == "1"])
+    t_p = len(ui_t[ui_t[sel_w].astype(str).str.strip() == "1"])
+
+    saved_guest, saved_note, saved_event = 0, "", ""
+    if not df_stat.empty and "주차" in df_stat.columns:
+        mt = df_stat[df_stat["주차"] == sel_w]
+        if not mt.empty:
+            saved_guest = parse_int_safe(mt.iloc[0].get("추가", mt.iloc[0].get("새친구추가예배", 0)))
+            saved_event = safe_str(mt.iloc[0].get("행사명", ""))
+            saved_note = safe_str(mt.iloc[0].get("비고", mt.iloc[0].get("내용(비고)", "")))
+
+    st.markdown(
+        f"<div class='summary-strip'>"
+        f"<div class='summary-chip'>학생 <b>{s_p}</b>/{len(ui_s)}</div>"
+        f"<div class='summary-chip'>교사 <b>{t_p}</b>/{len(ui_t)}</div>"
+        f"<div class='summary-chip'>유년부합 <b>{s_p + saved_guest}</b></div>"
+        f"<div class='summary-chip highlight'>총합 <b>{s_p + saved_guest + t_p}</b></div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    with st.expander("🛠️ 추가 입력 (행사명 / 추가인원 / 비고)", expanded=bool(saved_event or saved_note or saved_guest)):
+        e1, e2, e3 = st.columns([1, 2, 2], gap="small")
+        guest_in = e1.number_input("🎉 추가 인원", min_value=0, value=saved_guest)
+        event_text = e2.text_input("📢 행사명", value=saved_event, placeholder="예: 여름성경학교")
+        custom_note = e3.text_input("📝 비고", value=saved_note)
+        is_skip = st.toggle("⚠️ 예배 휴강(전체 결석 처리)")
+
+    pc_att_cols = int(st.session_state.get("pc_grid_cols", 5))
+    with st.form(f"att_form_{current_year}"):
+        new_att = {}
+        if not is_skip:
+            grouped = att_df.groupby(class_col)
+            for grp_nm in sorted(grouped.groups.keys(), key=class_sort_key):
+                g_str = str(grp_nm)
+                is_sg = is_staff_group_name(g_str)
+                st.markdown(f"<div class='class-header'>🏷️ {esc(att_map.get(g_str, g_str))}</div>", unsafe_allow_html=True)
+
+                gdf = grouped.get_group(grp_nm).copy()
+                if is_sg:
+                    gdf["_s"] = gdf.apply(get_teacher_sort_tuple, axis=1)
+                    gdf = gdf.sort_values(by="_s")
+                else:
+                    gdf = gdf.sort_values(by=["이름"])
+
+                slist = list(gdf.iterrows())
+                for i in range(0, len(slist), pc_att_cols):
+                    cols = st.columns(pc_att_cols, gap="small")
+                    for j in range(pc_att_cols):
+                        if i + j < len(slist):
+                            _, row = slist[i + j]
+                            inact_f = row["is_inactive"]
+                            if inact_f:
+                                icon = "🚫"
+                            elif row["role"] == "pastor":
+                                icon = "✝️"
+                            elif row["role"] == "teacher":
+                                icon = "🧑‍🏫"
+                            elif row["is_new_friend"]:
+                                icon = "🌱"
+                            else:
+                                icon = "👤"
+
+                            pu = normalize_media_url(row.get("사진", ""))
+                            under = f"<div class='photo-under-badge'>{esc(row['inactive_text'])}</div>" if inact_f else ""
+                            tags = []
+                            if safe_str(row.get("staff_pos", "")):
+                                tags.append(safe_str(row["staff_pos"]))
+                            if is_sg and safe_str(row.get("assigned_class", "")):
+                                tags.append(f"{row['assigned_class']}{row['assigned_role']}")
+                            tgl_lbl = f"{row['이름']} ({'·'.join(tags)})" if tags else safe_str(row["이름"])
+
+                            with cols[j]:
+                                with st.container(border=True):
+                                    st.markdown('<div class="compact-member-card attendance-card"></div>', unsafe_allow_html=True)
+                                    ci, ct = st.columns([1.2, 4.0], gap="small")
+                                    with ci:
+                                        if pu.startswith("http"):
+                                            av = f'<img src="{pu}" loading="lazy" class="simple-avatar">'
+                                        else:
+                                            av = f'<div class="simple-avatar-icon">{icon}</div>'
+                                        st.markdown(f"<div class='member-photo-col'>{av}{under}</div>", unsafe_allow_html=True)
+                                    with ct:
+                                        is_on = str(row.get(sel_w, "")).strip() == "1"
+                                        new_att[str(row["sheet_row"])] = st.toggle(
+                                            tgl_lbl,
+                                            value=is_on,
+                                            key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}",
+                                        )
+
+        if st.form_submit_button("💾 출석 저장 및 통계 반영", type="primary", use_container_width=True):
+            try:
+                with st.spinner("저장 중..."):
+                    ah = safe_get_headers(ws, headers)
+                    tc = ah.index(sel_w) + 1 if sel_w in ah else len(ah) + 1
+                    if sel_w not in ah:
+                        ensure_sheet_cols(ws, tc)
+                        gs_retry(ws.update_cell, 1, tc, sel_w)
+                    if not is_skip and new_att:
+                        cells_att = [gspread.Cell(int(rs), tc, "1" if v else "") for rs, v in new_att.items()]
+                        chunked_update(ws, cells_att)
+
+                    vdf = df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
+                    if sel_w not in vdf.columns:
+                        vdf[sel_w] = ""
+                    if is_skip:
+                        save_s, save_t = 0, 0
+                    else:
+                        for rs, v in new_att.items():
+                            vdf.loc[vdf["sheet_row"] == int(rs), sel_w] = "1" if v else ""
+                        save_s = len(vdf[(vdf["role"] == "student") & (vdf[sel_w].astype(str).str.strip() == "1")])
+                        save_t = len(vdf[(vdf["role"].isin(["teacher", "pastor"])) & (vdf[sel_w].astype(str).str.strip() == "1")])
+
+                    sh_cols = safe_get_headers(ws_stat, list(df_stat.columns) if not df_stat.empty else [])
+                    norm = lambda x: re.sub(r"\s+", "", str(x))
+                    hmap = {norm(h): i for i, h in enumerate(sh_cols)}
+                    req_h = [
+                        "주차", "행사명", "유년부 재적", "유년부 출석", "추가",
+                        "유년부 합계", "교사재적", "교사출석", "총합", "비고", "업데이트일시",
+                    ]
+                    miss = [h for h in req_h if norm(h) not in hmap]
+                    if miss:
+                        sc = len(sh_cols) + 1
+                        ensure_sheet_cols(ws_stat, sc + len(miss))
+                        chunked_update(ws_stat, [gspread.Cell(1, sc + i, mh) for i, mh in enumerate(miss)])
+                        for mh in miss:
+                            sh_cols.append(mh)
+                            hmap[norm(mh)] = len(sh_cols) - 1
+
+                    nrow = [""] * len(sh_cols)
+                    vmap = {
+                        norm("주차"): sel_w,
+                        norm("행사명"): event_text,
+                        norm("유년부 재적"): len(vdf[vdf["role"] == "student"]),
+                        norm("유년부 출석"): save_s,
+                        norm("추가"): guest_in,
+                        norm("유년부 합계"): save_s + guest_in,
+                        norm("교사재적"): len(vdf[vdf["role"].isin(["teacher", "pastor"])]),
+                        norm("교사출석"): save_t,
+                        norm("총합"): save_s + guest_in + save_t,
+                        norm("비고"): custom_note,
+                        norm("업데이트일시"): str(datetime.datetime.now()),
+                    }
+                    for k, v in vmap.items():
+                        if k in hmap:
+                            nrow[hmap[k]] = v
+
+                    ms = df_stat[df_stat["주차"] == sel_w] if not df_stat.empty and "주차" in df_stat.columns else pd.DataFrame()
+                    if not ms.empty:
+                        ri = int(ms.iloc[0]["sheet_row"])
+                        chunked_update(ws_stat, [gspread.Cell(ri, ci + 1, str(val)) for ci, val in enumerate(nrow)])
+                    else:
+                        gs_retry(ws_stat.append_row, [str(v) for v in nrow])
+                finish_and_return(f"✅ {sel_w} 출석 및 통계가 저장되었습니다.")
+            except Exception as err:
+                st.error(f"❌ 출석 저장 실패: {format_api_error(err)}")
+
+    # 연간 출석 현황 일괄 수정 에디터 (전체 주차 체크박스 편집)
+    with st.expander("📊 연간 출석 현황 에디터 (전체 주차 일괄 수정)", expanded=False):
+        annual_wcols = [
+            c for c in df.columns
+            if str(c).endswith("주") or re.match(r"^\d{4}-\d{2}-\d{2}$", str(c))
+        ]
+        if annual_wcols:
+            base_ann = df.copy() if show_inact_att else df[~df["is_inactive"]].copy()
+            if sel_class != "전체보기":
+                base_ann = base_ann[base_ann[class_col] == sel_class]
+            ann_df = base_ann[[class_col, "이름", "구분", "sheet_row"] + annual_wcols].copy().reset_index(drop=True)
+            for wc in annual_wcols:
+                ann_df[wc] = ann_df[wc].apply(lambda x: str(x).strip() == "1")
+
+            edited_ann = st.data_editor(
+                ann_df,
+                hide_index=True,
+                use_container_width=True,
+                disabled=[class_col, "이름", "구분", "sheet_row"],
+                column_config={wc: st.column_config.CheckboxColumn(wc) for wc in annual_wcols},
+                key=f"annual_ed_{current_year}_{sel_class}_{show_inact_att}",
+            )
+            if st.button("📝 연간 출석 수정사항 서버에 반영", type="primary", use_container_width=True):
+                try:
+                    with st.spinner("연간 출석 동기화 중..."):
+                        ah = safe_get_headers(ws, headers)
+                        upd_cells = []
+                        for r_i in range(len(ann_df)):
+                            s_row = int(ann_df.iloc[r_i]["sheet_row"])
+                            for wc in annual_wcols:
+                                if bool(ann_df.iloc[r_i][wc]) != bool(edited_ann.iloc[r_i][wc]) and wc in ah:
+                                    upd_cells.append(
+                                        gspread.Cell(s_row, ah.index(wc) + 1, "1" if bool(edited_ann.iloc[r_i][wc]) else "")
+                                    )
+                        if upd_cells:
+                            chunked_update(ws, upd_cells)
+                            finish_and_return(f"✅ 연간 출석 {len(upd_cells)}건 반영 완료!")
+                        else:
+                            st.info("변경된 출석 항목이 없습니다.")
+                except Exception as err:
+                    st.error(f"❌ 반영 실패: {format_api_error(err)}")
+        else:
+            st.info("아직 기록된 출석 주차 열이 없습니다.")
+
+elif st.session_state["current_menu"] == "📋 교적부 관리":
+    st.markdown(f"#### 📋 {current_year}년 교적부 통합 관리")
+
+    # 세부 현황 대시보드 (이사 / 졸업 / 안나옴 / 타교회 / 기타 개별 집계)
+    st.markdown(
+        f"<div class='summary-strip'>"
+        f"<div class='summary-chip'>학생 <b>{st_count + new_count}</b> <span style='font-size:0.75rem;color:#64748b;'>(일반{st_count}/새{new_count})</span></div>"
+        f"<div class='summary-chip'>사역자 <b>{tc_count + ps_count}</b> <span style='font-size:0.75rem;color:#64748b;'>(교사{tc_count}/교역{ps_count})</span></div>"
+        f"<div class='summary-chip'>비활성 <b>{total_inact}</b> <span style='font-size:0.72rem;color:#64748b;'>(이사{mv_count}/졸업{gr_count}/안나옴{no_show_count}/타교회{other_ch_count}/기타{etc_inact_count})</span></div>"
+        f"<div class='summary-chip highlight'>활동총합 <b>{active_sum_calc}</b></div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    m_sub = render_sub_radio("m_sub", ["👀 전체보기", "📝 수정/비활성", "➕ 인원추가"])
+
+    if m_sub == "👀 전체보기":
+        pc1, pc2 = st.columns([1.8, 1.5], gap="small")
+        priv_on = pc1.toggle(
+            "🔐 개인정보 보호 (생년월일·부모·연락처·주소 마스킹)",
+            value=st.session_state["privacy_mode"],
+            key="priv_mode_toggle",
+        )
+        st.session_state["privacy_mode"] = priv_on
+
+        mcnt = int((df["사진"].apply(lambda x: safe_str(x).startswith("http"))).sum())
+        with pc2:
+            with st.expander(f"🖼️ 기존 사진 연결 ({mcnt}/{len(df)}명)", expanded=False):
+                if st.button("💾 연결된 사진 URL 시트에 반영", use_container_width=True, type="primary"):
+                    try:
+                        with st.spinner("저장 중..."):
+                            ah = ensure_roster_columns(ws, safe_get_headers(ws, headers), ["사진"])
+                            pi = ah.index("사진") + 1
+                            cells_p = [
+                                gspread.Cell(int(r["sheet_row"]), pi, safe_str(r.get("사진", "")))
+                                for _, r in df.iterrows()
+                                if safe_str(r.get("사진", "")).startswith("http")
+                            ]
+                            chunked_update(ws, cells_p)
+                        finish_and_return(f"✅ {len(cells_p)}명의 사진 URL을 시트에 반영했습니다.")
+                    except Exception as err:
+                        st.error(f"❌ 실패: {format_api_error(err)}")
+
+        df_disp = df[available_cols].copy()
+        if priv_on:
+            for c_priv in ["생년월일", "부모(아빠/엄마)", "연락처", "주소"]:
+                if c_priv in df_disp.columns:
+                    df_disp[c_priv] = df_disp[c_priv].apply(lambda x: "🔒 [보호됨]" if safe_str(x) else "")
+
+        st.dataframe(df_disp, use_container_width=True, hide_index=True)
+        st.download_button(
+            "📥 교적부 CSV 다운로드",
+            data=df_disp.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"{current_year}_교적부.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+    elif m_sub == "📝 수정/비활성":
+        st.caption("수정하거나 비활성화할 인원을 선택한 뒤 아래 버튼을 누르면 수정 팝업이 열립니다.")
+        search_list = ["인원 선택"] + df.apply(
+            lambda r: f"{safe_str(r['이름'])} | {safe_str(r.get(class_col, ''))} ({get_gubun_value(r)})",
+            axis=1,
+        ).tolist()
+        sel_m_idx = st.selectbox(
+            "수정/비활성 대상 선택",
+            range(len(search_list)),
+            format_func=lambda x: search_list[x],
+            key="roster_quick_edit_sel",
+        )
+        if sel_m_idx > 0:
+            target_row_dict = df.iloc[sel_m_idx - 1].to_dict()
+            if st.button(f"✏️ '{target_row_dict['이름']}' 상세/수정 팝업 열기", type="primary", use_container_width=True):
+                edit_student_dialog(target_row_dict)
+
+    elif m_sub == "➕ 인원추가":
+        st.markdown("##### ✨ 새 인원 / 선생님 등록")
+        fields, media_info = render_streamlined_member_form("add", f"add_{current_year}")
+        if fields:
+            staged_p, p_key = media_info
+            try:
+                with st.spinner("등록 중..."):
+                    append_member_record(ws, headers, fields, staged_photo=staged_p)
+                finish_and_return(f"✅ '{fields['이름']}' 등록 완료!", "m_sub", "👀 전체보기", reset_media_keys=p_key)
+            except Exception as err:
+                st.error(f"❌ 등록 실패: {format_api_error(err)}")
+
+elif st.session_state["current_menu"] == "🌱 새친구":
+    st.markdown(f"#### 🌱 {current_year}년 새친구 명단")
+    news = df[df["is_new_friend"] & (~df["is_inactive"])].copy()
+    if not news.empty:
+        st.caption(f"현재 활동 중인 새친구: 총 **{len(news)}명**")
+        st.dataframe(news[available_cols], use_container_width=True, hide_index=True)
+        st.download_button(
+            "📥 새친구 명단 CSV 다운로드",
+            data=news[available_cols].to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"{current_year}_새친구명단.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+    else:
+        st.info("등록된 새친구가 없습니다.")
+
+elif st.session_state["current_menu"] == "🎂 생일":
+    st.markdown(f"#### 🎂 {current_year}년 월별 생일 명단")
+    b_map = {i: [] for i in range(1, 13)}
+    for _, r in df[~df["is_inactive"]].iterrows():
+        md = parse_birth_month_day(r.get("생년월일", ""))
+        if md:
+            m, d = md
+            if r["role"] in ("teacher", "pastor"):
+                ctag_parts = [
+                    x for x in [
+                        safe_str(r["staff_pos"]),
+                        f"{r['assigned_class']}{r['assigned_role']}" if safe_str(r["assigned_class"]) else "",
+                    ] if x
+                ]
+                ctag = " ".join(ctag_parts) or base_class_code(r[class_col])
+            else:
+                ctag = base_class_code(r[class_col])
+            b_map[m].append({"name": r["이름"], "class": ctag, "day": d, "role": r["role"]})
+
+    cm = datetime.date.today().month
+    for ri in range(4):
+        cols = st.columns(3, gap="small")
+        for ci in range(3):
+            m = ri * 3 + ci + 1
+            with cols[ci]:
+                with st.container(border=True):
+                    bdg = (
+                        " <span style='font-size:0.74rem; background:#dbeafe; color:#1d4ed8; padding:2px 6px; border-radius:999px;'>이번 달</span>"
+                        if m == cm
+                        else ""
+                    )
+                    st.markdown(f"<h5 style='color:#0366d6; margin:0 0 6px;'>📅 {m}월{bdg}</h5>", unsafe_allow_html=True)
+                    if b_map[m]:
+                        for p in sorted(b_map[m], key=lambda x: x["day"]):
+                            if p["role"] == "pastor":
+                                nd = f"<span style='color:#2E7D32;'>✝️ <b>{esc(p['name'])}</b></span>"
+                            elif p["role"] == "teacher":
+                                nd = f"<span style='color:#E91E63;'>🧑‍🏫 <b>{esc(p['name'])}</b></span>"
+                            else:
+                                nd = f"<span>🎈 <b>{esc(p['name'])}</b></span>"
+                            st.markdown(
+                                f"<div style='display:flex; justify-content:space-between; margin-bottom:4px; border-bottom:1px dashed #eef2f6; padding-bottom:2px;'>"
+                                f"<span>{nd} <span style='font-size:0.8rem; color:gray;'>({esc(p['class'])})</span></span>"
+                                f"<strong style='color:#e65100;'>{p['day']}일</strong></div>",
+                                unsafe_allow_html=True,
+                            )
+                    else:
+                        st.markdown("<div style='text-align:center; color:#bbb; padding:6px 0;'>생일자 없음</div>", unsafe_allow_html=True)
+
+elif st.session_state["current_menu"] == "🙏 기도순서":
+    st.markdown(f"#### 🙏 {current_year}년 예배 기도순서")
+    df_p_calc = pd.DataFrame()
+    if not df_p.empty and "날짜" in df_p.columns:
+        df_p_calc = df_p.copy()
+        df_p_calc["날짜_sort"] = df_p_calc["날짜"].apply(parse_date_for_sort)
+        df_p_calc["날짜_dt"] = pd.to_datetime(df_p_calc["날짜"], errors="coerce")
+        df_p_calc = df_p_calc.sort_values(by=["날짜_sort", "sheet_row"]).reset_index(drop=True)
+
+        cmap = {}
+        for _, rm in df.iterrows():
+            nm_key = safe_str(rm["이름"]).replace(" ", "")
+            if rm["role"] in ("teacher", "pastor"):
+                lbl_parts = [
+                    x for x in [
+                        safe_str(rm["staff_pos"]),
+                        f"{rm['assigned_class']}{rm['assigned_role']}" if safe_str(rm["assigned_class"]) else "",
+                    ] if x
+                ]
+                cmap[nm_key] = " ".join(lbl_parts) or safe_str(rm[class_col])
+            else:
+                cmap[nm_key] = safe_str(rm[class_col])
+
+        df_p_calc["반"] = df_p_calc["이름"].apply(lambda x: cmap.get(safe_str(x).replace(" ", ""), "교역자/미등록"))
+        df_p_calc["월그룹"] = df_p_calc["날짜_dt"].dt.strftime("%m월")
+        ums = df_p_calc["월그룹"].dropna().unique()
+        if len(ums) > 0:
+            pg = st.columns(min(4, len(ums)), gap="small")
+            for im, mv in enumerate(ums):
+                with pg[im % len(pg)]:
+                    with st.container(border=True):
+                        st.markdown(f"<h5 style='color:#0366d6; margin:0 0 6px;'>✨ {mv}</h5>", unsafe_allow_html=True)
+                        for _, rp in df_p_calc[df_p_calc["월그룹"] == mv].iterrows():
+                            dt = f"{rp['날짜_dt'].day}일" if pd.notnull(rp["날짜_dt"]) else safe_str(rp.get("날짜", ""))
+                            st.markdown(
+                                f"**{dt}** · {esc(rp['이름'])} <span style='font-size:0.8rem; color:gray;'>({esc(rp['반'])})</span>",
+                                unsafe_allow_html=True,
+                            )
+    else:
+        st.info("등록된 기도순서 일정이 없습니다.")
+
+    st.divider()
+    p_sub = render_sub_radio("p_sub", ["👀 보기", "➕ 등록", "📝 수정", "🚨 삭제"])
+
+    if p_sub == "👀 보기" and not df_p_calc.empty:
+        st.dataframe(df_p_calc[["날짜", "이름", "반", "비고"]], use_container_width=True, hide_index=True)
+
+    elif p_sub == "➕ 등록":
+        if not df_p_calc.empty:
+            with st.expander("📋 최근 등록된 기도순서 보기 (작성 참고)", expanded=False):
+                st.dataframe(df_p_calc[["날짜", "이름", "반", "비고"]].tail(5), use_container_width=True, hide_index=True)
+        with st.form(f"add_p_{current_year}"):
+            pd_in = st.date_input("기도 일자", datetime.date.today()).strftime("%Y-%m-%d")
+            names = sorted(list(df["이름"].dropna().unique()))
+            pn_in = st.selectbox("기도자 선택", names) if names else st.text_input("기도자 이름")
+            pm_in = st.text_input("비고")
+            if st.form_submit_button("💾 저장 (날짜순 정렬)", type="primary", use_container_width=True):
+                try:
+                    with st.spinner("저장 및 정렬 중..."):
+                        gs_retry(ws_p.append_row, [str(len(df_p) + 1), pd_in, pn_in, pm_in.strip()])
+                        sync_sheet_sorted_by_date(ws_p, min_cols=4)
+                    finish_and_return("✅ 기도순서 기록 완료!", "p_sub", "👀 보기")
+                except Exception as err:
+                    st.error(f"❌ 저장 실패: {format_api_error(err)}")
+
+    elif p_sub == "📝 수정" and not df_p_calc.empty:
+        opts = ["선택"] + df_p_calc.apply(lambda r: f"[{r.get('날짜', '')}] {r.get('이름', '')}", axis=1).tolist()
+        si = st.selectbox("수정 대상", range(len(opts)), format_func=lambda x: opts[x])
+        if si > 0:
+            tp = df_p_calc.iloc[si - 1]
+            with st.form(f"ed_p_{tp['sheet_row']}"):
+                ed = st.date_input("일자", parse_date_safe(tp.get("날짜", ""))).strftime("%Y-%m-%d")
+                en = st.text_input("기도자", value=safe_str(tp.get("이름", "")))
+                em = st.text_input("비고", value=safe_str(tp.get("비고", "")))
+                if st.form_submit_button("💾 수정 (날짜순 정렬)", type="primary", use_container_width=True):
+                    try:
+                        with st.spinner("수정 중..."):
+                            ri = int(tp["sheet_row"])
+                            chunked_update(
+                                ws_p,
+                                [gspread.Cell(ri, 2, ed), gspread.Cell(ri, 3, en.strip()), gspread.Cell(ri, 4, em.strip())],
+                            )
+                            sync_sheet_sorted_by_date(ws_p, min_cols=4)
+                        finish_and_return("✅ 기도순서 수정 완료!", "p_sub", "👀 보기")
+                    except Exception as err:
+                        st.error(f"❌ 수정 실패: {format_api_error(err)}")
+
+    elif p_sub == "🚨 삭제" and not df_p_calc.empty:
+        opts = ["선택"] + df_p_calc.apply(lambda r: f"[{r.get('날짜', '')}] {r.get('이름', '')}", axis=1).tolist()
+        si = st.selectbox("삭제 대상", range(len(opts)), format_func=lambda x: opts[x], key="del_p")
+        if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and si > 0:
+            try:
+                with st.spinner("삭제 중..."):
+                    gs_retry(ws_p.delete_rows, int(df_p_calc.iloc[si - 1]["sheet_row"]))
+                    sync_sheet_sorted_by_date(ws_p, min_cols=4)
+                finish_and_return("✅ 기도순서 삭제 완료!", "p_sub", "👀 보기")
+            except Exception as err:
+                st.error(f"❌ 삭제 실패: {format_api_error(err)}")
+
+elif st.session_state["current_menu"] == "📝 주보":
+    st.markdown(f"#### 📝 {current_year}년 주보 조회 및 등록/수정")
+    wc = st.selectbox(
+        "주보 주차 선택",
+        list(range(1, 53)),
+        index=max(0, min(51, int(st.session_state["selected_bulletin_week"]) - 1)),
+        format_func=lambda w: f"{w}주 ({(start_date + datetime.timedelta(days=(w - 1) * 7)).strftime('%Y-%m-%d')})",
+    )
+    st.session_state["selected_bulletin_week"] = wc
+    w_str = f"{wc}주"
+    d_str = (start_date + datetime.timedelta(days=(wc - 1) * 7)).strftime("%Y-%m-%d")
+
+    ex_b = df_b[df_b["주차"] == w_str] if not df_b.empty and "주차" in df_b.columns else pd.DataFrame()
+    old1 = safe_str(ex_b.iloc[0].get("주보이미지1", "")) if not ex_b.empty else ""
+    old2 = safe_str(ex_b.iloc[0].get("주보이미지2", "")) if not ex_b.empty else ""
+    oldm = safe_str(ex_b.iloc[0].get("비고", "")) if not ex_b.empty else ""
+
+    bv, be = st.columns([1.2, 1], gap="medium")
+    with bv:
+        with st.container(border=True):
+            st.markdown(f"##### 👀 {w_str} ({d_str}) 주보 보기")
+            if oldm:
+                st.info(f"📝 비고: {oldm}")
+            t1, t2 = st.tabs(["앞면 (1쪽)", "뒷면 (2쪽)"])
+            for tb, u, lb in [(t1, old1, "앞면"), (t2, old2, "뒷면")]:
+                with tb:
+                    cu = normalize_media_url(u)
+                    if cu.startswith("http"):
+                        st.markdown(
+                            f"<a href='{cu}' target='_blank'>"
+                            f"<img src='{cu}' class='media-thumb' style='max-height:60vh; margin:auto; display:block;'></a>",
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.caption(f"등록된 {lb} 이미지가 없습니다.")
+
+    with be:
+        with st.container(border=True):
+            st.markdown(f"##### ✏️ {w_str} 주보 등록 / 수정")
+            k1 = f"b1_{current_year}_{w_str}"
+            k2 = f"b2_{current_year}_{w_str}"
+            sb1 = photo_picker_stable("📎 앞면 사진 선택 (1쪽)", "앞면 촬영", k1)
+            sb2 = photo_picker_stable("📎 뒷면 사진 선택 (2쪽)", "뒷면 촬영", k2)
+            with st.form(f"bf_{current_year}_{w_str}"):
+                mi = st.text_input("📝 비고", value=oldm)
+                if st.form_submit_button("💾 주보 저장", type="primary", use_container_width=True):
+                    try:
+                        with st.spinner("저장 중..."):
+                            u1 = (upload_staged_media(sb1, f"{current_year}_주보_{w_str}_1") or old1) if sb1 else old1
+                            u2 = (upload_staged_media(sb2, f"{current_year}_주보_{w_str}_2") or old2) if sb2 else old2
+                            now_s = str(datetime.datetime.now())
+                            if not ex_b.empty:
+                                ri = int(ex_b.iloc[0]["sheet_row"])
+                                chunked_update(
+                                    ws_b,
+                                    [
+                                        gspread.Cell(ri, 3, u1),
+                                        gspread.Cell(ri, 4, u2),
+                                        gspread.Cell(ri, 5, mi.strip()),
+                                        gspread.Cell(ri, 6, now_s),
+                                    ],
+                                )
+                            else:
+                                gs_retry(ws_b.append_row, [w_str, d_str, u1, u2, mi.strip(), now_s])
+                        finish_and_return(f"✅ {w_str} 주보 저장 완료!", reset_media_keys=[k1, k2])
+                    except Exception as err:
+                        st.error(f"❌ 저장 실패: {format_api_error(err)}")
+
+            if not ex_b.empty and st.button("🗑️ 이 주차 주보 삭제", use_container_width=True, key=f"delb_{w_str}"):
+                try:
+                    gs_retry(ws_b.delete_rows, int(ex_b.iloc[0]["sheet_row"]))
+                    finish_and_return(f"🗑️ {w_str} 주보 삭제 완료!")
+                except Exception as err:
+                    st.error(f"❌ 삭제 실패: {format_api_error(err)}")
+
+elif st.session_state["current_menu"] == "⚙️ 행사":
+    st.markdown(f"#### ⚙️ {current_year}년 행사 기록")
+    e_sub = render_sub_radio("e_sub", ["📂 보기 및 PDF", "➕ 등록", "📝 수정", "🚨 삭제"])
+
+    def get_pu(row_obj, n):
+        k = f"사진{n}"
+        if k in row_obj and safe_str(row_obj.get(k, "")):
+            return safe_str(row_obj.get(k, ""))
+        for rk in row_obj.keys():
+            if re.sub(r"\s+", "", str(rk)) == k:
+                return safe_str(row_obj.get(rk, ""))
+        return ""
+
+    def fmt_ev(rid):
+        if rid == "선택":
+            return "선택"
+        m = df_act[df_act["sheet_row"] == rid]
+        return f"{safe_str(m.iloc[0].get('날짜', ''))} | {safe_str(m.iloc[0].get('활동명', ''))}" if not m.empty else "알 수 없음"
+
+    sorted_act = pd.DataFrame()
+    if not df_act.empty and "날짜" in df_act.columns:
+        sorted_act = df_act.copy()
+        sorted_act["sd"] = sorted_act["날짜"].apply(parse_date_for_sort)
+        sorted_act = sorted_act.sort_values(by=["sd", "sheet_row"]).reset_index(drop=True)
+
+    if e_sub == "📂 보기 및 PDF":
+        if not sorted_act.empty:
+            st.download_button(
+                "📄 전체 행사 A4 보고서 다운로드 (1월→12월 · 행사당 1페이지)",
+                data=build_event_a4_html(
+                    sorted_act, f"{current_year}년 슈팅스타 유년부 행사 기록 보고서", get_pu, True
+                ).encode("utf-8"),
+                file_name=f"{current_year}_행사기록_A4보고서.html",
+                mime="text/html",
+                use_container_width=True,
+                type="primary",
+            )
+
+            for idx_r, row in sorted_act.iterrows():
+                ed = safe_str(row.get("날짜", ""))
+                en = safe_str(row.get("활동명", ""))
+                with st.expander(f"📅 {ed} | {en}"):
+                    if safe_str(row.get("세부내용", "")):
+                        st.write(f"**내용**: {safe_str(row.get('세부내용', ''))}")
+                    if safe_str(row.get("공지사항", "")):
+                        st.markdown(
+                            f"<span style='color:#d32f2f; font-weight:700;'>공지:</span> {esc(row.get('공지사항', ''))}",
+                            unsafe_allow_html=True,
+                        )
+                    urls = [get_pu(row, i) for i in range(1, 16) if get_pu(row, i).startswith("http")]
+                    if urls:
+                        imgs, vids = [], []
+                        for u in urls:
+                            cu = normalize_media_url(u)
+                            if is_video_url(u):
+                                mi = re.search(r"/d/([a-zA-Z0-9_-]+)", cu) or re.search(r"id=([a-zA-Z0-9_-]+)", cu)
+                                if mi:
+                                    vids.append(
+                                        f'<div class="video-box"><iframe src="https://drive.google.com/file/d/{mi.group(1)}/preview" allow="autoplay"></iframe></div>'
+                                    )
+                                else:
+                                    vids.append(
+                                        f'<div class="video-box"><video src="{cu}" controls playsinline preload="metadata"></video></div>'
+                                    )
+                            else:
+                                imgs.append(
+                                    f'<a href="{cu}" target="_blank" class="event-photo-tile"><img src="{cu}" loading="lazy"></a>'
+                                )
+                        out_html = (f'<div class="event-photo-grid">{"".join(imgs)}</div>' if imgs else "") + "".join(vids)
+                        st.markdown(out_html, unsafe_allow_html=True)
+
+                    sfn = re.sub(r"[^a-zA-Z0-9ㄱ-ㅣ가-힣_-]", "_", f"{ed}_{en}") or f"event_{idx_r + 1}"
+                    st.download_button(
+                        "🖨️ 이 행사만 A4 보고서 저장 (HTML)",
+                        data=build_event_a4_html(sorted_act.iloc[[idx_r]], f"{ed} {en}", get_pu, False).encode("utf-8"),
+                        file_name=f"{sfn}.html",
+                        mime="text/html",
+                        key=f"dls_{row['sheet_row']}",
+                        use_container_width=True,
+                    )
+        else:
+            st.info("등록된 행사 기록이 없습니다.")
+
+    elif e_sub == "➕ 등록":
+        if not sorted_act.empty:
+            with st.expander("📋 기존 등록된 행사 보기 (작성 기준 참고)", expanded=False):
+                for _, r_prev in sorted_act.tail(5).iterrows():
+                    st.markdown(
+                        f"- **{safe_str(r_prev.get('날짜', ''))}** | {safe_str(r_prev.get('활동명', ''))} : "
+                        f"{safe_str(r_prev.get('세부내용', ''))[:80]}"
+                    )
+
+        ek = f"ne_{current_year}"
+        s_med = photo_picker_stable("📎 사진/동영상 선택 (최대 15개)", "행사 사진 촬영 (1장 추가)", ek, multiple=True)
+        with st.form(f"nef_{current_year}"):
+            ad = st.date_input("날짜", datetime.date.today())
+            at = st.text_input("행사명 (필수)")
+            ac = st.text_area("내용")
+            an = st.text_input("공지사항")
+            if st.form_submit_button("💾 행사 저장", type="primary", use_container_width=True):
+                if not at.strip():
+                    st.error("행사명을 입력해주세요.")
+                else:
+                    try:
+                        with st.spinner("저장 및 미디어 업로드 중..."):
+                            urls = [""] * 15
+                            for i, f in enumerate(s_med[:15]):
+                                urls[i] = upload_staged_media(f, at)
+                            ah = safe_get_headers(ws_act, list(df_act.columns) if not df_act.empty else [])
+                            ah = ensure_roster_columns(ws_act, ah, [f"사진{k}" for k in range(1, 16)])
+                            hm = {h: i for i, h in enumerate(ah)}
+                            nr = [""] * len(ah)
+                            for k, v in [
+                                ("날짜", ad.strftime("%Y-%m-%d")),
+                                ("활동명", at.strip()),
+                                ("세부내용", ac),
+                                ("공지사항", an),
+                                ("등록일", str(datetime.datetime.now())),
+                            ]:
+                                if k in hm:
+                                    nr[hm[k]] = v
+                            for k in range(1, 16):
+                                if f"사진{k}" in hm:
+                                    nr[hm[f"사진{k}"]] = urls[k - 1]
+                            gs_retry(ws_act.append_row, nr)
+                        finish_and_return(f"✅ '{at.strip()}' 행사 등록 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ek)
+                    except Exception as err:
+                        st.error(f"❌ 행사 저장 실패: {format_api_error(err)}")
+
+    elif e_sub == "📝 수정" and not sorted_act.empty:
+        se = st.selectbox("수정할 행사 (1월→12월 순)", ["선택"] + sorted_act["sheet_row"].tolist(), format_func=fmt_ev)
+        if se != "선택":
+            rid = int(se)
+            te = df_act[df_act["sheet_row"] == rid].iloc[0]
+            ex_u = [get_pu(te, i) for i in range(1, 16)]
+
+            ek = f"ee_{current_year}_{rid}"
+            s_add = photo_picker_stable("📎 사진/영상 추가 (빈 슬롯에 자동 추가)", "행사 사진 추가 촬영", ek, multiple=True)
+
+            with st.form(f"eef_{rid}"):
+                ed = st.date_input("날짜", value=parse_date_safe(te.get("날짜", "")))
+                et = st.text_input("행사명", value=safe_str(te.get("활동명", "")))
+                ec = st.text_area("내용", value=safe_str(te.get("세부내용", "")))
+                en = st.text_input("공지사항", value=safe_str(te.get("공지사항", "")))
+
+                dflags = [False] * 15
+                rep_files = [None] * 15
+                reg_i = [i for i, u in enumerate(ex_u) if u.startswith("http")]
+                if reg_i:
+                    with st.expander(f"🖼️ 기존 첨부 사진 개별 관리 ({len(reg_i)}개 — 개별 삭제/교체)", expanded=False):
+                        for i in reg_i:
+                            p1, p2, p3 = st.columns([1.1, 1.1, 2.2], gap="small")
+                            if not is_video_url(ex_u[i]):
+                                p1.markdown(
+                                    f"<img src='{normalize_media_url(ex_u[i])}' style='width:100%; max-height:60px; object-fit:cover; border-radius:6px;'>",
+                                    unsafe_allow_html=True,
+                                )
+                            else:
+                                p1.caption("🎬 동영상")
+                            dflags[i] = p2.checkbox(f"{i + 1}번 삭제", key=f"dem_{rid}_{i}")
+                            rep_files[i] = p3.file_uploader(
+                                f"{i + 1}번 교체",
+                                type=None,
+                                key=f"rep_{rid}_{i}",
+                                label_visibility="collapsed",
+                            )
+
+                if st.form_submit_button("📝 행사 수정 저장", type="primary", use_container_width=True):
+                    try:
+                        with st.spinner("수정 내용 저장 중..."):
+                            fu = list(ex_u)
+                            for i in range(15):
+                                if rep_files[i] is not None:
+                                    up_rep = upload_raw_file(rep_files[i], et)
+                                    if up_rep:
+                                        fu[i] = up_rep
+                                elif dflags[i]:
+                                    fu[i] = ""
+                            if s_add:
+                                empty_slots = [i for i, u in enumerate(fu) if not u.startswith("http")]
+                                for f_item, slot_i in zip(s_add, empty_slots):
+                                    up_u = upload_staged_media(f_item, et)
+                                    if up_u:
+                                        fu[slot_i] = up_u
+
+                            ah = ensure_roster_columns(
+                                ws_act,
+                                safe_get_headers(ws_act, list(df_act.columns)),
+                                [f"사진{k}" for k in range(1, 16)],
+                            )
+                            um = {
+                                "날짜": ed.strftime("%Y-%m-%d"),
+                                "활동명": et.strip(),
+                                "세부내용": ec,
+                                "공지사항": en,
+                            }
+                            for k in range(1, 16):
+                                um[f"사진{k}"] = fu[k - 1]
+                            cells = [gspread.Cell(rid, ah.index(k) + 1, str(v)) for k, v in um.items() if k in ah]
+                            if cells:
+                                chunked_update(ws_act, cells)
+                        finish_and_return(f"✅ '{et}' 행사 수정 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ek)
+                    except Exception as err:
+                        st.error(f"❌ 수정 실패: {format_api_error(err)}")
+
+    elif e_sub == "🚨 삭제" and not sorted_act.empty:
+        sd = st.selectbox("삭제할 행사 (1월→12월 순)", ["선택"] + sorted_act["sheet_row"].tolist(), format_func=fmt_ev, key="del_e")
+        if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and sd != "선택":
+            try:
+                gs_retry(ws_act.delete_rows, int(sd))
+                finish_and_return("✅ 행사 삭제 완료!", "e_sub", "📂 보기 및 PDF")
+            except Exception as err:
+                st.error(f"❌ 삭제 실패: {format_api_error(err)}")
+
+elif st.session_state["current_menu"] == "📊 통계":
+    st.markdown(f"#### 📊 {current_year}년 통계 및 누적 출석")
+    st.markdown(
+        f"<div class='summary-strip'>"
+        f"<div class='summary-chip'>재적학생 <b>{st_count + new_count}</b></div>"
+        f"<div class='summary-chip'>교사·교역 <b>{tc_count + ps_count}</b></div>"
+        f"<div class='summary-chip'>비활성 <b>{total_inact}</b></div>"
+        f"<div class='summary-chip highlight'>활동총합 <b>{active_sum_calc}</b></div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown("##### 📅 주차별 출석 통계")
+    if not df_stat.empty and "주차" in df_stat.columns:
+        sc = df_stat.copy()
+        sc["주차표시"] = sc["주차"].apply(format_week_display)
+        sc["sd"] = sc["주차"].apply(get_date_from_week_str)
+        sc = sc.sort_values(by="sd", ascending=False).drop(columns=["sd"])
+        sc = sc.rename(
+            columns={
+                "학생재적": "유년부 재적",
+                "학생출석": "유년부 출석",
+                "출석": "유년부 출석",
+                "새친구추가예배": "추가",
+                "총합계": "총합",
+                "유년부합계": "유년부 합계",
+                "추가입력(비고)": "비고",
+                "내용(비고)": "행사명",
+            }
+        )
+        sc.columns = [str(c).strip() for c in sc.columns]
+        sc = sc.loc[:, ~sc.columns.duplicated()]
+        for c in ["유년부 재적", "유년부 출석", "추가", "유년부 합계", "교사재적", "교사출석", "총합"]:
+            if c in sc.columns:
+                sc[c] = sc[c].apply(parse_int_safe).astype(int)
+
+        pref = [
+            "주차표시", "주차", "행사명", "유년부 재적", "유년부 출석", "추가",
+            "유년부 합계", "교사재적", "교사출석", "총합", "비고", "업데이트일시",
+        ]
+        disp = sc[[c for c in pref if c in sc.columns] + [c for c in sc.columns if c not in pref and c != "sheet_row"]]
+
+        def _style_stat_row(r):
+            if parse_int_safe(r.get("유년부 출석", -1)) == 0:
+                return ["background-color:#ffebee; color:#d32f2f; font-weight:bold;"] * len(r)
+            return [
+                "background-color:#e3f2fd; color:#0366d6; font-weight:800;" if c in ("유년부 합계", "총합") else ""
+                for c in r.index
+            ]
+
+        st.dataframe(disp.style.apply(_style_stat_row, axis=1), use_container_width=True, hide_index=True)
+        st.download_button(
+            "📥 주차별 통계 CSV 다운로드",
+            data=disp.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"{current_year}_주차별통계.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+    else:
+        st.info("기록된 주차별 통계가 없습니다.")
+
+    st.divider()
+    st.markdown("##### 👤 개인별 누적 출석")
+    include_inact_stat = st.checkbox("비활성 인원 누적 출석 포함", value=False)
+    rdf = df.copy() if include_inact_stat else df[~df["is_inactive"]].copy()
+    wcols = [c for c in rdf.columns if str(c).endswith("주") or re.match(r"^\d{4}-\d{2}-\d{2}$", str(c))]
+    rdf["출석수"] = rdf[wcols].apply(lambda x: x.astype(str).str.strip().eq("1").sum(), axis=1) if wcols else 0
+
+    stop = rdf[(rdf["role"] == "student") & (rdf["출석수"] > 0)]
+    if not stop.empty:
+        medals = ["🥇", "🥈", "🥉"]
+        lines = []
+        for i, s in enumerate(sorted(stop["출석수"].unique(), reverse=True)[:3]):
+            nm_joined = ", ".join(stop[stop["출석수"] == s]["이름"].tolist())
+            lines.append(f"<div style='margin-bottom:3px;'>{medals[i]} <b>{s}회</b> : {esc(nm_joined)}</div>")
+        st.markdown(
+            "<div style='background:#f1f8ff; padding:10px 12px; border-radius:10px; margin-bottom:10px;'>"
+            "<div style='color:#0366d6; font-weight:800; margin-bottom:4px;'>🏆 학생 출석 TOP 3</div>"
+            + "".join(lines)
+            + "</div>",
+            unsafe_allow_html=True,
+        )
+
+    ctbl = rdf[[class_col, "이름", "구분", "출석수"]].sort_values(by=["출석수", "이름"], ascending=[False, True])
+    st.dataframe(ctbl, use_container_width=True, hide_index=True)
+    st.download_button(
+        "📥 개인별 누적 출석 CSV 다운로드",
+        data=ctbl.to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"{current_year}_개인별누적출석.csv",
+        mime="text/csv",
+        use_container_width=True,
+    )
+
+elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_user:
+    st.markdown(f"#### 🧾 {current_year}년 비용집행관리")
+    rc = pd.DataFrame()
+    if not df_r.empty and "날짜" in df_r.columns:
+        rc = df_r.copy()
+        rc["ds"] = rc["날짜"].apply(parse_date_for_sort)
+        rc["dt"] = pd.to_datetime(rc["날짜"], errors="coerce")
+        rc["cn"] = rc["비용"].apply(parse_int_safe)
+        rc = rc.sort_values(by=["ds", "sheet_row"]).reset_index(drop=True)
+        ms = datetime.date.today().replace(day=1)
+        m_cost = rc[rc["dt"].dt.date >= ms]["cn"].sum()
+        t_cost = rc["cn"].sum()
+        st.markdown(
+            f"<div class='summary-strip'>"
+            f"<div class='summary-chip'>{ms.month}월 집행액 <b>{format_won(m_cost)}</b></div>"
+            f"<div class='summary-chip highlight'>누적 집행액 <b>{format_won(t_cost)}</b></div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+    r_sub = render_sub_radio("rcpt_sub", ["👀 조회", "➕ 등록", "📝 수정", "🚨 삭제"])
+
+    if r_sub == "👀 조회":
+        if not rc.empty:
+            sc1, sc2 = st.columns([2, 1.4], gap="small")
+            sdir = sc1.radio("정렬", ["🔼 날짜순 (오래된순)", "🔽 최신 날짜순"], horizontal=True, label_visibility="collapsed", key="rsort")
+            if sc2.button("🔄 시트 날짜순 정리", use_container_width=True):
+                try:
+                    with st.spinner("구글 시트를 날짜순으로 정렬 중..."):
+                        sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                    finish_and_return("✅ 영수증 시트를 날짜순으로 정렬했습니다!", "rcpt_sub", "👀 조회")
+                except Exception as err:
+                    st.error(f"❌ 정렬 실패: {format_api_error(err)}")
+
+            vd = rc["dt"].dropna()
+            min_d = vd.min().date() if not vd.empty else datetime.date.today()
+            max_d = vd.max().date() if not vd.empty else datetime.date.today()
+
+            f1, f2 = st.columns([1.3, 1.2], gap="small")
+            dr = f1.date_input("조회 기간", value=(min_d, max_d), key=f"rdr_{current_year}")
+            kw = f2.text_input("구매처/내용/비고 검색", placeholder="검색어 입력", key=f"rkw_{current_year}")
+            if isinstance(dr, (list, tuple)) and len(dr) == 2:
+                sd, ed = dr[0], dr[1]
+            elif isinstance(dr, (list, tuple)) and len(dr) == 1:
+                sd = ed = dr[0]
+            else:
+                sd, ed = min_d, max_d
+
+            fr = rc[rc["dt"].isna() | ((rc["dt"].dt.date >= sd) & (rc["dt"].dt.date <= ed))].copy()
+            if kw.strip():
+                k = kw.strip()
+                fr = fr[
+                    fr["구매처"].astype(str).str.contains(k, case=False, na=False)
+                    | fr["내용"].astype(str).str.contains(k, case=False, na=False)
+                    | fr["비고"].astype(str).str.contains(k, case=False, na=False)
+                ]
+
+            asc = sdir == "🔼 날짜순 (오래된순)"
+            ds = fr.sort_values(by=["ds", "sheet_row"], ascending=[asc, asc]).copy()
+            if not ds.empty:
+                ds["번호"] = range(1, len(ds) + 1)
+                ds["비용표시"] = ds["cn"].apply(format_won)
+                disp = ds[["번호", "날짜", "구매처", "내용", "비용표시", "비고"]].rename(columns={"비용표시": "비용"})
+                st.caption(f"조회 건수: {len(ds)}건 / 기간 합계: **{format_won(ds['cn'].sum())}**")
+                st.dataframe(disp, use_container_width=True, hide_index=True)
+
+                if "영수증사진" in ds.columns:
+                    rimgs = ds[ds["영수증사진"].apply(lambda x: normalize_media_url(x).startswith("http"))]
+                    if not rimgs.empty:
+                        with st.expander(f"🖼️ 첨부된 영수증 사진 보기 ({len(rimgs)}장)", expanded=False):
+                            for _, rr in rimgs.iterrows():
+                                ru = normalize_media_url(rr.get("영수증사진", ""))
+                                st.markdown(
+                                    f"**[{rr['번호']}] {safe_str(rr.get('날짜', ''))} · {safe_str(rr.get('구매처', ''))} ({format_won(rr['cn'])})**"
+                                )
+                                st.markdown(
+                                    f"<a href='{ru}' target='_blank'><img src='{ru}' class='media-thumb' style='max-height:260px; margin-bottom:8px;'></a>",
+                                    unsafe_allow_html=True,
+                                )
+
+                # 월별 집행 요약 보기 복구
+                with st.expander("📅 월별 집행 요약 보기", expanded=False):
+                    m_df = rc.dropna(subset=["dt"]).copy()
+                    if not m_df.empty:
+                        m_df["집행월"] = m_df["dt"].dt.strftime("%Y-%m")
+                        m_sum = m_df.groupby("집행월")["cn"].sum().reset_index().sort_values(by="집행월")
+                        m_sum.columns = ["결산 월", "집행 금액"]
+                        m_sum["집행 금액"] = m_sum["집행 금액"].apply(format_won)
+                        st.dataframe(m_sum, use_container_width=True, hide_index=True)
+
+                rep = fr.sort_values(by=["ds", "sheet_row"])
+                rows_html = "".join(
+                    [
+                        f"<tr><td class='c'>{i}</td><td class='c'>{esc(rr.get('날짜', ''))}</td>"
+                        f"<td class='c'>{esc(rr.get('구매처', ''))}</td><td>{esc(rr.get('내용', ''))}</td>"
+                        f"<td class='r'>{int(rr['cn']):,}</td><td>{esc(rr.get('비고', ''))}</td></tr>"
+                        for i, (_, rr) in enumerate(rep.iterrows(), start=1)
+                    ]
+                )
+                imgs_html = "".join(
+                    [
+                        f"<div class='rb'><strong>[No.{i}] {esc(rr.get('날짜', ''))} - {esc(rr.get('구매처', ''))} ({int(rr['cn']):,}원)</strong><br>"
+                        f"<small>{esc(rr.get('내용', ''))} | {esc(rr.get('비고', ''))}</small>"
+                        f"<img src='{normalize_media_url(rr.get('영수증사진', ''))}' alt='영수증'></div>"
+                        for i, (_, rr) in enumerate(rep.iterrows(), start=1)
+                        if normalize_media_url(rr.get("영수증사진", "")).startswith("http")
+                    ]
+                )
+                h_r = (
+                    "<html><head><meta charset='utf-8'><title>슈팅스타 유년부 비용집행내역</title><style>"
+                    "@page{size:A4 portrait;margin:14mm 12mm;}"
+                    "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;max-width:210mm;margin:20px auto;padding:12px;color:#222;}"
+                    "h1,h2{text-align:center;color:#0366d6;}"
+                    ".summary{font-size:15px;font-weight:bold;text-align:right;margin-bottom:16px;border-bottom:2px solid #0366d6;padding-bottom:8px;}"
+                    "table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:20px;}"
+                    "th,td{border:1px solid #ddd;padding:6px;font-size:12px;word-break:break-word;} th{background:#f1f8ff;}"
+                    ".c{text-align:center;} .r{text-align:right;white-space:nowrap;}"
+                    ".rb{page-break-inside:avoid;border:1px solid #e2e8f0;padding:10px;margin:14px 0;border-radius:8px;text-align:center;}"
+                    ".rb img{max-width:340px;max-height:420px;width:auto;height:auto;display:block;margin:8px auto;border:1px solid #ddd;}"
+                    "@media print{body{margin:0;padding:0;max-width:none;}}"
+                    "</style></head><body>"
+                    f"<h1>{current_year}년 슈팅스타 유년부 비용집행내역</h1>"
+                    f"<div class='summary'>조회 기간: {sd} ~ {ed} &nbsp;|&nbsp; 총합계: {int(rep['cn'].sum()):,}원</div>"
+                    "<table><thead><tr><th style='width:7%;'>순번</th><th style='width:15%;'>날짜</th><th style='width:18%;'>구매처</th>"
+                    "<th style='width:30%;'>내용</th><th style='width:14%;'>비용(원)</th><th style='width:16%;'>비고</th></tr></thead>"
+                    f"<tbody>{rows_html}</tbody></table>"
+                    f"<div style='page-break-before:always;'><h2>📸 지출 증빙 영수증 사본</h2>{imgs_html}</div></body></html>"
+                )
+                d1, d2 = st.columns(2, gap="small")
+                d1.download_button(
+                    "📥 엑셀(CSV) 다운로드",
+                    data=disp.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"{current_year}_비용집행내역_{sd}_{ed}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+                d2.download_button(
+                    "📄 인쇄/PDF 보고서 (HTML)",
+                    data=h_r.encode("utf-8"),
+                    file_name=f"{current_year}_비용집행보고서_{sd}_{ed}.html",
+                    mime="text/html",
+                    use_container_width=True,
+                )
+            else:
+                st.warning("조건에 맞는 내역이 없습니다.")
+        else:
+            st.info("등록된 비용 집행 내역이 없습니다.")
+
+    elif r_sub == "➕ 등록":
+        if not rc.empty:
+            with st.expander("📋 최근 비용집행 내역 보기 (날짜순 참고)", expanded=False):
+                st.dataframe(rc[["날짜", "구매처", "내용", "비용", "비고"]].tail(5), use_container_width=True, hide_index=True)
+
+        rk = f"nr_{current_year}"
+        sp = photo_picker_stable("📎 영수증 사진 선택 (앨범/파일)", "영수증 촬영", rk)
+        with st.form(f"nrf_{current_year}"):
+            rd = st.date_input("날짜", datetime.date.today()).strftime("%Y-%m-%d")
+            rv = st.text_input("구매처")
+            rt = st.text_input("내용")
+            rco = st.number_input("비용 (원)", min_value=0, step=1000)
+            rm = st.text_input("비고")
+            if st.form_submit_button("💾 등록 완료 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                if not rv.strip() or rco == 0:
+                    st.error("구매처와 비용을 입력해주세요.")
+                else:
+                    try:
+                        with st.spinner("저장 및 날짜순 정렬 중..."):
+                            pu = upload_staged_media(sp, f"영수증_{rv}") if sp else ""
+                            gs_retry(
+                                ws_r.append_row,
+                                [len(df_r) + 1 if not df_r.empty else 1, rd, rv.strip(), rt.strip(), format_won(rco), rm.strip(), pu],
+                            )
+                            sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                        finish_and_return(f"✅ '{rv.strip()}' 영수증 등록 완료!", "rcpt_sub", "👀 조회", reset_media_keys=rk)
+                    except Exception as err:
+                        st.error(f"❌ 등록 실패: {format_api_error(err)}")
+
+    elif r_sub == "📝 수정" and not rc.empty:
+        opts = ["선택"] + rc.apply(
+            lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('구매처', ''))} · {format_won(r['cn'])}",
+            axis=1,
+        ).tolist()
+        si = st.selectbox("수정 대상 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
+        if si > 0:
+            t = rc.iloc[si - 1]
+            ek = f"er_{t['sheet_row']}"
+            sp = photo_picker_stable("📎 영수증 사진 변경 (앨범/파일)", "영수증 재촬영", ek)
+            with st.form(f"erf_{t['sheet_row']}"):
+                ed = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
+                ev = st.text_input("구매처", value=safe_str(t.get("구매처", "")))
+                et = st.text_input("내용", value=safe_str(t.get("내용", "")))
+                ec = st.number_input("비용", value=int(t["cn"]), step=1000)
+                em = st.text_input("비고", value=safe_str(t.get("비고", "")))
+                if st.form_submit_button("💾 수정 저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                    try:
+                        with st.spinner("저장 및 정렬 중..."):
+                            pu = (
+                                (upload_staged_media(sp, f"영수증_{ev}") or safe_str(t.get("영수증사진", "")))
+                                if sp
+                                else safe_str(t.get("영수증사진", ""))
+                            )
+                            ri = int(t["sheet_row"])
+                            chunked_update(
+                                ws_r,
+                                [
+                                    gspread.Cell(ri, 2, ed),
+                                    gspread.Cell(ri, 3, ev.strip()),
+                                    gspread.Cell(ri, 4, et.strip()),
+                                    gspread.Cell(ri, 5, format_won(ec)),
+                                    gspread.Cell(ri, 6, em.strip()),
+                                    gspread.Cell(ri, 7, pu),
+                                ],
+                            )
+                            sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                        finish_and_return("✅ 영수증 수정 완료!", "rcpt_sub", "👀 조회", reset_media_keys=ek)
+                    except Exception as err:
+                        st.error(f"❌ 수정 실패: {format_api_error(err)}")
+
+    elif r_sub == "🚨 삭제" and not rc.empty:
+        opts = ["선택"] + rc.apply(
+            lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('구매처', ''))} · {format_won(r['cn'])}",
+            axis=1,
+        ).tolist()
+        si = st.selectbox("삭제 대상 (날짜순)", range(len(opts)), format_func=lambda x: opts[x], key="del_r")
+        if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and si > 0:
+            try:
+                with st.spinner("삭제 및 재정렬 중..."):
+                    gs_retry(ws_r.delete_rows, int(rc.iloc[si - 1]["sheet_row"]))
+                    sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                finish_and_return("✅ 영수증 삭제 완료!", "rcpt_sub", "👀 조회")
+            except Exception as err:
+                st.error(f"❌ 삭제 실패: {format_api_error(err)}")
+
+elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and is_admin_user:
+    st.markdown(f"#### 💰 {current_year}년 교사 회비 장부")
+    t_in = df_in["입금액"].apply(parse_int_safe).sum() if not df_in.empty and "입금액" in df_in.columns else 0
+    t_out = df_out["지출액"].apply(parse_int_safe).sum() if not df_out.empty and "지출액" in df_out.columns else 0
+    balance = t_in - t_out
+
+    st.markdown(
+        f"<div class='summary-strip'>"
+        f"<div class='summary-chip'>🟢 수입 <b>{format_won(t_in)}</b></div>"
+        f"<div class='summary-chip'>🔴 지출 <b>{format_won(t_out)}</b></div>"
+        f"<div class='summary-chip highlight'>💲 잔액 <b>{format_won(balance)}</b></div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    din = (
+        df_in.assign(ds=df_in["날짜"].apply(parse_date_for_sort)).sort_values(by=["ds", "sheet_row"]).reset_index(drop=True)
+        if (not df_in.empty and "날짜" in df_in.columns)
+        else pd.DataFrame()
+    )
+    dout = (
+        df_out.assign(ds=df_out["날짜"].apply(parse_date_for_sort)).sort_values(by=["ds", "sheet_row"]).reset_index(drop=True)
+        if (not df_out.empty and "날짜" in df_out.columns)
+        else pd.DataFrame()
+    )
+
+    l_sub = render_sub_radio("dues_sub", ["👀 전체 조회", "➕ 등록", "📝 수정", "🚨 삭제"])
+
+    if l_sub == "👀 전체 조회":
+        cl1, cl2 = st.columns(2, gap="small")
+        with cl1:
+            st.markdown("##### 📥 수입 내역")
+            if not din.empty:
+                di = din[["날짜", "입금자명", "입금액", "비고"]].copy()
+                di["입금액"] = di["입금액"].apply(format_won)
+                st.dataframe(di, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "📥 수입내역 CSV 다운로드",
+                    data=di.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"{current_year}_회비_수입내역.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+            else:
+                st.info("수입 내역이 없습니다.")
+
+        with cl2:
+            st.markdown("##### 📤 지출 내역")
+            if not dout.empty:
+                do = dout[["날짜", "내용", "지출액", "비고"]].copy()
+                do["지출액"] = do["지출액"].apply(format_won)
+                st.dataframe(do, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "📤 지출내역 CSV 다운로드",
+                    data=do.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"{current_year}_회비_지출내역.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+            else:
+                st.info("지출 내역이 없습니다.")
+
+        if not dout.empty and "영수증사진" in dout.columns:
+            oimgs = dout[dout["영수증사진"].apply(lambda x: normalize_media_url(x).startswith("http"))]
+            if not oimgs.empty:
+                with st.expander(f"🖼️ 회비 지출 영수증 보기 ({len(oimgs)}장)", expanded=False):
+                    for _, ro in oimgs.iterrows():
+                        ou = normalize_media_url(ro.get("영수증사진", ""))
+                        st.markdown(f"**{safe_str(ro.get('날짜', ''))} · {safe_str(ro.get('내용', ''))} ({format_won(ro.get('지출액', 0))})**")
+                        st.markdown(
+                            f"<a href='{ou}' target='_blank'><img src='{ou}' class='media-thumb' style='max-height:240px; margin-bottom:8px;'></a>",
+                            unsafe_allow_html=True,
+                        )
+
+        in_rows_html = (
+            "".join(
+                [
+                    f"<tr><td class='c'>{i}</td><td class='c'>{esc(r.get('날짜', ''))}</td>"
+                    f"<td class='c'>{esc(r.get('입금자명', ''))}</td><td class='r'>{parse_int_safe(r.get('입금액', 0)):,}</td>"
+                    f"<td>{esc(r.get('비고', ''))}</td></tr>"
+                    for i, (_, r) in enumerate(din.iterrows(), start=1)
+                ]
+            )
+            if not din.empty
+            else "<tr><td colspan='5' class='c'>입금 내역이 없습니다.</td></tr>"
+        )
+        out_rows_html = (
+            "".join(
+                [
+                    f"<tr><td class='c'>{i}</td><td class='c'>{esc(r.get('날짜', ''))}</td>"
+                    f"<td>{esc(r.get('내용', ''))}</td><td class='r'>{parse_int_safe(r.get('지출액', 0)):,}</td>"
+                    f"<td>{esc(r.get('비고', ''))}</td></tr>"
+                    for i, (_, r) in enumerate(dout.iterrows(), start=1)
+                ]
+            )
+            if not dout.empty
+            else "<tr><td colspan='5' class='c'>지출 내역이 없습니다.</td></tr>"
+        )
+        out_imgs_html = (
+            "".join(
+                [
+                    f"<div class='rb'><strong>[지출 No.{i}] {esc(r.get('날짜', ''))} - {esc(r.get('내용', ''))} ({format_won(r.get('지출액', 0))})</strong><br>"
+                    f"<small>{esc(r.get('비고', ''))}</small><img src='{normalize_media_url(r.get('영수증사진', ''))}' alt='영수증'></div>"
+                    for i, (_, r) in enumerate(dout.iterrows(), start=1)
+                    if normalize_media_url(r.get("영수증사진", "")).startswith("http")
+                ]
+            )
+            if not dout.empty
+            else ""
+        )
+
+        hl = (
+            "<html><head><meta charset='utf-8'><title>교사 회비 사용내역 보고서</title><style>"
+            "@page{size:A4 portrait;margin:14mm 12mm;}"
+            "body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;max-width:210mm;margin:20px auto;padding:12px;color:#222;}"
+            "h1,h2{text-align:center;color:#0366d6;}"
+            ".summary-box{padding:10px;background:#f1f8ff;border:1px solid #cce5ff;border-radius:8px;margin-bottom:18px;font-weight:bold;text-align:center;}"
+            "table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:20px;}"
+            "th,td{border:1px solid #ddd;padding:6px;font-size:12px;word-break:break-word;} th{background:#f1f8ff;}"
+            ".c{text-align:center;} .r{text-align:right;white-space:nowrap;}"
+            ".rb{page-break-inside:avoid;border:1px solid #e2e8f0;padding:10px;margin:12px 0;border-radius:8px;text-align:center;}"
+            ".rb img{max-width:340px;max-height:420px;width:auto;height:auto;display:block;margin:8px auto;border:1px solid #ddd;}"
+            "@media print{body{margin:0;padding:0;max-width:none;}}"
+            "</style></head><body>"
+            f"<h1>{current_year}년 교사 회비 사용내역 보고서</h1>"
+            f"<div class='summary-box'>출력일: {datetime.date.today()} &nbsp;|&nbsp; 누적 수입: {format_won(t_in)} &nbsp;|&nbsp; 누적 지출: {format_won(t_out)} &nbsp;|&nbsp; 현재 잔액: {format_won(balance)}</div>"
+            "<h2>📥 1. 회비 입금 내역</h2><table><thead><tr><th style='width:8%;'>순번</th><th style='width:16%;'>날짜</th><th style='width:22%;'>입금자명</th><th style='width:18%;'>입금액(원)</th><th style='width:36%;'>비고</th></tr></thead>"
+            f"<tbody>{in_rows_html}</tbody></table>"
+            "<h2>📤 2. 회비 지출 내역</h2><table><thead><tr><th style='width:8%;'>순번</th><th style='width:16%;'>날짜</th><th style='width:34%;'>내용</th><th style='width:18%;'>지출액(원)</th><th style='width:24%;'>비고</th></tr></thead>"
+            f"<tbody>{out_rows_html}</tbody></table>"
+            f"<div style='page-break-before:always;'><h2>📸 3. 회비 지출 영수증 사본</h2>{out_imgs_html}</div></body></html>"
+        )
+
+        b1, b2 = st.columns(2, gap="small")
+        b1.download_button(
+            "📄 회비장부 인쇄/PDF 보고서 (HTML)",
+            data=hl.encode("utf-8"),
+            file_name=f"{current_year}_교사회비사용내역_{datetime.date.today()}.html",
+            mime="text/html",
+            use_container_width=True,
+        )
+        if b2.button("🔄 회비 시트 날짜순 정리", use_container_width=True):
+            try:
+                with st.spinner("회비 시트를 날짜순으로 정렬 중..."):
+                    sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                    sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                finish_and_return("✅ 회비 시트를 날짜순으로 정렬했습니다!", "dues_sub", "👀 전체 조회")
+            except Exception as err:
+                st.error(f"❌ 정렬 실패: {format_api_error(err)}")
+
+    elif l_sub == "➕ 등록":
+        rsub = render_sub_radio("dues_reg_sub", ["📥 입금 등록", "📤 지출 등록"])
+        if rsub == "📥 입금 등록":
+            if not din.empty:
+                with st.expander("📋 기존 입금 내역 보기 (날짜순 참고)", expanded=False):
+                    st.dataframe(din[["날짜", "입금자명", "입금액", "비고"]].tail(5), use_container_width=True, hide_index=True)
+            with st.form(f"nin_{current_year}"):
+                d = st.date_input("입금 일자", datetime.date.today()).strftime("%Y-%m-%d")
+                nm = st.text_input("입금자명")
+                am = st.number_input("입금액 (원)", min_value=0, step=1000)
+                mm = st.text_input("비고")
+                if st.form_submit_button("💾 입금 등록 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                    if nm.strip() and am > 0:
+                        try:
+                            with st.spinner("저장 중..."):
+                                gs_retry(ws_in.append_row, [len(df_in) + 1 if not df_in.empty else 1, d, nm.strip(), format_won(am), mm.strip()])
+                                sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                            finish_and_return("✅ 입금 내역 등록 완료!", "dues_sub", "👀 전체 조회")
+                        except Exception as err:
+                            st.error(f"❌ 등록 실패: {format_api_error(err)}")
+                    else:
+                        st.error("입금자명과 입금액을 입력해주세요.")
+        else:
+            if not dout.empty:
+                with st.expander("📋 기존 지출 내역 보기 (날짜순 참고)", expanded=False):
+                    st.dataframe(dout[["날짜", "내용", "지출액", "비고"]].tail(5), use_container_width=True, hide_index=True)
+            ok = f"nout_{current_year}"
+            sp = photo_picker_stable("📎 영수증 사진 선택 (앨범/파일)", "회비 영수증 촬영", ok)
+            with st.form(f"noutf_{current_year}"):
+                d = st.date_input("지출 일자", datetime.date.today()).strftime("%Y-%m-%d")
+                ct = st.text_input("내용")
+                am = st.number_input("지출액 (원)", min_value=0, step=1000)
+                mm = st.text_input("비고")
+                if st.form_submit_button("💾 지출 등록 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                    if ct.strip() and am > 0:
+                        try:
+                            with st.spinner("저장 중..."):
+                                pu = upload_staged_media(sp, f"회비지출_{ct}") if sp else ""
+                                gs_retry(ws_out.append_row, [len(df_out) + 1 if not df_out.empty else 1, d, ct.strip(), format_won(am), mm.strip(), pu])
+                                sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                            finish_and_return("✅ 지출 내역 등록 완료!", "dues_sub", "👀 전체 조회", reset_media_keys=ok)
+                        except Exception as err:
+                            st.error(f"❌ 등록 실패: {format_api_error(err)}")
+                    else:
+                        st.error("내용과 금액을 입력해주세요.")
+
+    elif l_sub == "📝 수정":
+        et = st.radio("수정할 장부", ["입금 장부", "지출 장부"], horizontal=True)
+        if et == "입금 장부" and not din.empty:
+            opts = ["선택"] + din.apply(
+                lambda r: f"[{r.get('날짜', '')}] {r.get('입금자명', '')} · {format_won(r.get('입금액', 0))}",
+                axis=1,
+            ).tolist()
+            si = st.selectbox("수정 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
+            if si > 0:
+                t = din.iloc[si - 1]
+                with st.form(f"ein_{t['sheet_row']}"):
+                    ed = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
+                    en = st.text_input("입금자명", value=safe_str(t.get("입금자명", "")))
+                    ea = st.number_input("입금액", value=parse_int_safe(t.get("입금액", 0)), step=1000)
+                    em = st.text_input("비고", value=safe_str(t.get("비고", "")))
+                    if st.form_submit_button("💾 저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                        try:
+                            with st.spinner("수정 중..."):
+                                ri = int(t["sheet_row"])
+                                chunked_update(
+                                    ws_in,
+                                    [
+                                        gspread.Cell(ri, 2, ed),
+                                        gspread.Cell(ri, 3, en.strip()),
+                                        gspread.Cell(ri, 4, format_won(ea)),
+                                        gspread.Cell(ri, 5, em.strip()),
+                                    ],
+                                )
+                                sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                            finish_and_return("✅ 입금 내역 수정 완료!", "dues_sub", "👀 전체 조회")
+                        except Exception as err:
+                            st.error(f"❌ 수정 실패: {format_api_error(err)}")
+
+        elif et == "지출 장부" and not dout.empty:
+            opts = ["선택"] + dout.apply(
+                lambda r: f"[{r.get('날짜', '')}] {r.get('내용', '')} · {format_won(r.get('지출액', 0))}",
+                axis=1,
+            ).tolist()
+            si = st.selectbox("수정 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
+            if si > 0:
+                t = dout.iloc[si - 1]
+                ek = f"eout_{t['sheet_row']}"
+                sp = photo_picker_stable("📎 영수증 사진 변경 (앨범/파일)", "회비 영수증 재촬영", ek)
+                with st.form(f"eoutf_{t['sheet_row']}"):
+                    ed = st.date_input("날짜", parse_date_safe(t.get("날짜", ""))).strftime("%Y-%m-%d")
+                    ec = st.text_input("내용", value=safe_str(t.get("내용", "")))
+                    ea = st.number_input("지출액", value=parse_int_safe(t.get("지출액", 0)), step=1000)
+                    em = st.text_input("비고", value=safe_str(t.get("비고", "")))
+                    if st.form_submit_button("💾 저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
+                        try:
+                            with st.spinner("수정 중..."):
+                                pu = (
+                                    (upload_staged_media(sp, f"회비지출_{ec}") or safe_str(t.get("영수증사진", "")))
+                                    if sp
+                                    else safe_str(t.get("영수증사진", ""))
+                                )
+                                ri = int(t["sheet_row"])
+                                chunked_update(
+                                    ws_out,
+                                    [
+                                        gspread.Cell(ri, 2, ed),
+                                        gspread.Cell(ri, 3, ec.strip()),
+                                        gspread.Cell(ri, 4, format_won(ea)),
+                                        gspread.Cell(ri, 5, em.strip()),
+                                        gspread.Cell(ri, 6, pu),
+                                    ],
+                                )
+                                sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                            finish_and_return("✅ 지출 내역 수정 완료!", "dues_sub", "👀 전체 조회", reset_media_keys=ek)
+                        except Exception as err:
+                            st.error(f"❌ 수정 실패: {format_api_error(err)}")
+
+    elif l_sub == "🚨 삭제":
+        dt = st.radio("삭제 장부", ["입금 장부", "지출 장부"], horizontal=True)
+        if dt == "입금 장부" and not din.empty:
+            opts = ["선택"] + din.apply(
+                lambda r: f"[{r.get('날짜', '')}] {r.get('입금자명', '')} · {format_won(r.get('입금액', 0))}",
+                axis=1,
+            ).tolist()
+            si = st.selectbox("삭제 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
+            if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and si > 0:
+                try:
+                    with st.spinner("삭제 및 재정렬 중..."):
+                        gs_retry(ws_in.delete_rows, int(din.iloc[si - 1]["sheet_row"]))
+                        sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                    finish_and_return("✅ 입금 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
+                except Exception as err:
+                    st.error(f"❌ 삭제 실패: {format_api_error(err)}")
+        elif dt == "지출 장부" and not dout.empty:
+            opts = ["선택"] + dout.apply(
+                lambda r: f"[{r.get('날짜', '')}] {r.get('내용', '')} · {format_won(r.get('지출액', 0))}",
+                axis=1,
+            ).tolist()
+            si = st.selectbox("삭제 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
+            if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and si > 0:
+                try:
+                    with st.spinner("삭제 및 재정렬 중..."):
+                        gs_retry(ws_out.delete_rows, int(dout.iloc[si - 1]["sheet_row"]))
+                        sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                    finish_and_return("✅ 지출 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
+                except Exception as err:
+                    st.error(f"❌ 삭제 실패: {format_api_error(err)}")
