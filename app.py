@@ -596,19 +596,37 @@ st.markdown(
         margin: 0 !important;
     }}
 
+    /* 5-1. Streamlit 기본 stMarkdownContainer 음수 하단여백(-1rem) 제거 -> 사진 하단 걸림/쏠림 원천 해결 */
+    div[data-testid="stMarkdownContainer"]:has(.mcard-body),
+    div[data-testid="stMarkdownContainer"]:has(.acard-av-wrap),
+    div[data-testid="stMarkdownContainer"]:has(.class-header),
+    div[data-testid="stMarkdownContainer"]:has(.summary-strip) {{
+        margin: 0 !important;
+        margin-bottom: 0 !important;
+        padding: 0 !important;
+        line-height: normal !important;
+    }}
+    div[data-testid="stMarkdown"]:has(.mcard-body),
+    div[data-testid="stMarkdown"]:has(.acard-av-wrap),
+    div[data-testid="stMarkdown"]:has(.class-header),
+    div[data-testid="stMarkdown"]:has(.summary-strip) {{
+        margin: 0 !important;
+        padding: 0 !important;
+    }}
+
     /* 6. 개별 인원 카드 (순수 HTML Flex 본문 + 우측 고정 ✏️ 버튼) */
     div[data-testid="stVerticalBlock"][class*="st-key-mcard_"],
     div[class*="st-key-mcard_"] > div[data-testid="stVerticalBlock"],
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body),
     div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) {{
         position: relative !important;
-        padding: 6px 8px !important;
+        padding: 8px 10px !important;
         border-radius: 11px !important;
         border: 1px solid #dce4ec !important;
         background-color: #ffffff !important;
         gap: 0 !important;
         height: 100% !important;
-        min-height: 64px !important;
+        min-height: 68px !important;
         display: flex !important;
         flex-direction: column !important;
         justify-content: center !important;
@@ -709,9 +727,11 @@ st.markdown(
         border-radius: 9px !important;
         object-fit: cover !important;
         object-position: center 20% !important;
-        display: block;
+        display: block !important;
+        margin: 0 !important;
         border: 1px solid #e2e8f0;
         background-color: #f8fafc;
+        box-sizing: border-box !important;
     }}
     .mcard-av-icon {{
         width: 52px !important;
@@ -810,7 +830,7 @@ st.markdown(
         white-space: nowrap;
     }}
 
-    /* 7. 출석 카드 (중첩 columns 없이 가로 Flex 고정) */
+    /* 7. 출석 카드 (중첩 columns 없이 가로 Flex 고정 · 좌측 사진 상하 균등 여백) */
     div[data-testid="stVerticalBlock"][class*="st-key-acard_"],
     div[class*="st-key-acard_"] > div[data-testid="stVerticalBlock"],
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap),
@@ -819,13 +839,14 @@ st.markdown(
         flex-direction: row !important;
         flex-wrap: nowrap !important;
         align-items: center !important;
-        gap: 8px !important;
-        padding: 6px 8px !important;
+        justify-content: flex-start !important;
+        gap: 10px !important;
+        padding: 8px 10px !important;
         border-radius: 11px !important;
         border: 1px solid #dce4ec !important;
         background-color: #ffffff !important;
         height: 100% !important;
-        min-height: 60px !important;
+        min-height: 68px !important;
         box-sizing: border-box !important;
     }}
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) > div:first-child,
@@ -833,6 +854,9 @@ st.markdown(
         flex: 0 0 auto !important;
         width: auto !important;
         margin: 0 !important;
+        padding: 0 !important;
+        display: flex !important;
+        align-items: center !important;
     }}
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) > div:last-child,
     div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .acard-av-wrap) > div:last-child {{
@@ -840,10 +864,20 @@ st.markdown(
         min-width: 0 !important;
         width: auto !important;
         margin: 0 !important;
+        padding: 0 !important;
+        display: flex !important;
+        align-items: center !important;
     }}
-    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] {{
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stCheckbox"] {{
         padding: 0 !important;
         margin: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] label {{
+        margin: 0 !important;
+        align-items: center !important;
     }}
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] label p {{
         font-size: 0.94rem !important;
@@ -851,12 +885,16 @@ st.markdown(
         color: #111827 !important;
         line-height: 1.2 !important;
         word-break: keep-all !important;
+        margin: 0 !important;
     }}
     .acard-av-wrap {{
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 2px;
+        justify-content: center;
+        gap: 3px;
+        margin: 0;
+        padding: 0;
     }}
 
     /* 8. 행사 사진 균일 격자 & 동영상 & 플로팅 버튼 */
@@ -1013,7 +1051,7 @@ st.markdown(
         div[class*="st-key-mcard_"] > div[data-testid="stVerticalBlock"],
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body),
         div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) {{
-            padding: 5px 5px !important;
+            padding: 6px 6px !important;
             min-height: 54px !important;
         }}
         .mcard-body {{
@@ -1052,10 +1090,12 @@ st.markdown(
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) button p {{
             font-size: 0.82rem !important;
         }}
+        div[data-testid="stVerticalBlock"][class*="st-key-acard_"],
+        div[class*="st-key-acard_"] > div[data-testid="stVerticalBlock"],
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) {{
-            gap: 5px !important;
-            padding: 5px 5px !important;
-            min-height: 52px !important;
+            gap: 6px !important;
+            padding: 6px 6px !important;
+            min-height: 54px !important;
         }}
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] label p {{
             font-size: 0.86rem !important;
