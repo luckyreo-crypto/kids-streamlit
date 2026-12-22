@@ -92,7 +92,7 @@ def calc_current_week_num(base_start_date: datetime.date) -> int:
     return max(1, min(52, (diff_days // 7) + 1))
 
 
-# 저장 완료 후 조회 탭 이동 및 첨부파일 초기화 (위젯 생성 전 최상단 처리)
+# 저장 완료 후 조회 탭 자동 이동 및 첨부파일 초기화 (위젯 생성 전 최상단 처리)
 if "_pending_sub" in st.session_state:
     _sk, _sv = st.session_state.pop("_pending_sub")
     st.session_state[_sk] = _sv
@@ -477,7 +477,7 @@ if not GOOGLE_PROXY_URL:
     st.stop()
 
 # ==========================================
-# 3. 공통 유틸리티, 안정형 사진 첨부, A4 보고서 생성
+# 3. 공통 유틸리티, API 재시도 보호막, 안정형 사진 첨부, A4 보고서
 # ==========================================
 def switch_menu_callback(menu_name, class_filter=None):
     if menu_name in FINANCE_MENUS and not is_admin_user:
@@ -495,6 +495,85 @@ def safe_str(val):
 
 def esc(val) -> str:
     return html.escape(safe_str(val))
+
+
+def format_api_error(err: Exception) -> str:
+    status = getattr(getattr(err, "response", None), "status_code", None)
+    if status == 429:
+        return "구글 시트 요청이 잠시 몰렸습니다(429). 10초 뒤 다시 눌러주세요."
+    if status == 403:
+        return "구글 시트 편집 권한이 없습니다(403). 시트 [공유]에서 서비스 계정 이메일을 '편집자'로 등록해 주세요."
+    if status == 404:
+        return "구글 시트를 찾을 수 없습니다(404). Secrets의 시트 ID를 확인해 주세요."
+    if status == 400:
+        return "구글 시트 범위/형식 오류(400)가 발생했습니다. [🔄 동기화] 후 다시 시도해 주세요."
+    return f"구글 시트 통신 오류({status or type(err).__name__}). 잠시 후 다시 시도해 주세요."
+
+
+def gs_retry(fn, *args, retries: int = 4, base_delay: float = 1.2, **kwargs):
+    """구글 시트 API 일시 오류(429/5xx/401) 자동 재시도"""
+    last_err = None
+    for attempt in range(retries):
+        try:
+            return fn(*args, **kwargs)
+        except gspread.exceptions.APIError as e:
+            last_err = e
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status in (429, 500, 502, 503, 504) and attempt < retries - 1:
+                time.sleep(base_delay * (2 ** attempt))
+                continue
+            if status == 401 and attempt == 0:
+                try:
+                    init_connection.clear()
+                    get_worksheets_for_sheet.clear()
+                except Exception:
+                    pass
+                time.sleep(base_delay)
+                continue
+            raise
+        except Exception as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(base_delay)
+                continue
+            raise
+    if last_err:
+        raise last_err
+
+
+def safe_get_headers(ws_target, fallback_headers=None) -> list:
+    """ws.row_values(1) 호출 시 API 오류가 나도 자동 재시도 후 캐시 헤더로 안전 폴백"""
+    if ws_target is not None:
+        try:
+            vals = gs_retry(ws_target.row_values, 1)
+            cleaned = [str(h).strip() for h in vals]
+            if cleaned:
+                return cleaned
+        except Exception:
+            pass
+    return [str(h).strip() for h in (fallback_headers or [])]
+
+
+def ensure_sheet_cols(ws_target, min_col_count: int):
+    """시트 열이 부족할 때 APIError(400) 방지용 자동 확장"""
+    if ws_target is None:
+        return
+    try:
+        if ws_target.col_count < min_col_count:
+            gs_retry(ws_target.add_cols, (min_col_count - ws_target.col_count) + 5)
+    except Exception:
+        pass
+
+
+def chunked_update(worksheet, cells, chunk_size=150):
+    if not cells or worksheet is None:
+        return
+    max_c = max(c.col for c in cells)
+    ensure_sheet_cols(worksheet, max_c)
+    for i in range(0, len(cells), chunk_size):
+        gs_retry(worksheet.update_cells, cells[i : i + chunk_size])
+        if i + chunk_size < len(cells):
+            time.sleep(0.5)
 
 
 def get_gubun_value(row) -> str:
@@ -897,19 +976,11 @@ def upload_staged_media(media_item, label_name: str) -> str:
         gc.collect()
 
 
-def chunked_update(worksheet, cells, chunk_size=200):
-    if not cells:
-        return
-    for i in range(0, len(cells), chunk_size):
-        worksheet.update_cells(cells[i : i + chunk_size])
-        time.sleep(0.4)
-
-
 def sync_sheet_sorted_by_date(ws_target, min_cols: int = 5, date_col_name: str = "날짜", num_col_name: str = "번호"):
     """구글 시트를 날짜 오름차순으로 정렬하고 번호(1, 2, 3...) 자동 재부여"""
     if ws_target is None:
         return
-    all_vals = ws_target.get_all_values()
+    all_vals = gs_retry(ws_target.get_all_values)
     if len(all_vals) <= 1:
         return
 
@@ -954,18 +1025,13 @@ def finish_and_return(msg: str, next_sub_key: str = None, next_sub_val: str = No
     st.session_state["last_sync_time"] = datetime.datetime.now().strftime("%H:%M:%S")
     st.toast(msg, icon="✅")
     st.success(msg)
-    st.cache_data.clear()
+    fetch_sheet_values_by_id.clear()
     time.sleep(0.5)
     st.rerun()
 
 
 def build_event_a4_html(rows_df: pd.DataFrame, doc_title: str, get_photo_fn, include_summary: bool = True) -> str:
-    """
-    A4 용지 규격(210mm) 고정 HTML 보고서:
-    - 화면에서도 A4 폭으로 중앙 배치(넓은 모니터에서 사진 늘어짐/커짐 방지)
-    - 1페이지: 1월→12월 행사 요약표 (날짜·행사명 글자 넘침 방지)
-    - 이후 페이지: 행사 1건당 A4 1장씩 독립 배치 + 사진 개수별 자동 크기 맞춤(잘림 없음)
-    """
+    """A4(210mm) 규격 고정, 1월→12월 순, 행사 1건당 1페이지 HTML 보고서"""
     parts = [
         "<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'>",
         f"<title>{esc(doc_title)}</title><style>",
@@ -1057,7 +1123,7 @@ def build_event_a4_html(rows_df: pd.DataFrame, doc_title: str, get_photo_fn, inc
 
 
 # ==========================================
-# 4. 구글 시트 연동 및 기존 사진 자동 매칭
+# 4. 구글 시트 연동 (일괄 1회 조회로 API 429 차단)
 # ==========================================
 @st.cache_resource
 def init_connection():
@@ -1069,16 +1135,16 @@ def init_connection():
 @st.cache_resource
 def get_worksheets_for_sheet(sheet_id: str):
     client = init_connection()
-    sh = client.open_by_key(sheet_id)
+    sh = gs_retry(client.open_by_key, sheet_id)
+    existing_map = {ws_obj.title: ws_obj for ws_obj in gs_retry(sh.worksheets)}
 
     def safe_get_or_create(title, rows, cols, headers=None):
-        try:
-            return sh.worksheet(title)
-        except Exception:
-            ws_new = sh.add_worksheet(title, rows, cols)
-            if headers:
-                ws_new.append_row(headers)
-            return ws_new
+        if title in existing_map:
+            return existing_map[title]
+        ws_new = gs_retry(sh.add_worksheet, title, rows, cols)
+        if headers:
+            gs_retry(ws_new.append_row, headers)
+        return ws_new
 
     ws_m = safe_get_or_create("교적부", 300, 70, ROSTER_2027_HEADERS)
     ws_a = safe_get_or_create("활동간식", 500, 20, ["날짜", "활동명", "세부내용", "공지사항"] + [f"사진{i}" for i in range(1, 16)] + ["등록일"])
@@ -1088,16 +1154,27 @@ def get_worksheets_for_sheet(sheet_id: str):
     ws_out = safe_get_or_create("회비지출", 500, 10, ["번호", "날짜", "내용", "지출액", "비고", "영수증사진"])
     ws_p = safe_get_or_create("기도순서", 500, 5, ["번호", "날짜", "이름", "비고"])
     ws_b = safe_get_or_create("주보관리", 60, 10, ["주차", "날짜", "주보이미지1", "주보이미지2", "비고", "업데이트일시"])
-    return ws_m, ws_a, ws_s, ws_r, ws_in, ws_out, ws_p, ws_b
+    return sh, ws_m, ws_a, ws_s, ws_r, ws_in, ws_out, ws_p, ws_b
 
 
-@st.cache_data(ttl=20, max_entries=6)
+@st.cache_data(ttl=180, max_entries=4)
 def fetch_sheet_values_by_id(sheet_id: str):
-    return [ws_item.get_all_values() for ws_item in get_worksheets_for_sheet(sheet_id)]
+    """8개 탭을 batchGet 단 1회 API 요청으로 조회해 할당량 초과(429) 방지"""
+    sh, *ws_list = get_worksheets_for_sheet(sheet_id)
+    ranges = [f"'{ws_item.title}'" for ws_item in ws_list]
+    try:
+        resp = gs_retry(sh.values_batch_get, ranges)
+        v_ranges = resp.get("valueRanges", [])
+        if len(v_ranges) == len(ws_list):
+            return [vr.get("values", []) for vr in v_ranges]
+    except Exception:
+        pass
+    return [gs_retry(ws_item.get_all_values) for ws_item in ws_list]
 
 
-@st.cache_data(ttl=120, max_entries=2)
+@st.cache_data(ttl=600, max_entries=2)
 def build_legacy_photo_lookup(current_sheet_id: str) -> dict:
+    """2026년 교적부 탭만 1회 읽어 사진 매칭 맵 구성 (캐시 10분)"""
     photo_map = {}
     seen_ids = set()
     for sid in [YEAR_CONFIG["2026"]["sheet_id"], current_sheet_id]:
@@ -1105,10 +1182,17 @@ def build_legacy_photo_lookup(current_sheet_id: str) -> dict:
             continue
         seen_ids.add(sid)
         try:
-            vals_all = fetch_sheet_values_by_id(sid)
-            if not vals_all or len(vals_all[0]) < 2:
+            if sid == current_sheet_id:
+                vals_all = fetch_sheet_values_by_id(sid)
+                m_vals = vals_all[0] if vals_all else []
+            else:
+                sh_old = gs_retry(init_connection().open_by_key, sid)
+                resp_old = gs_retry(sh_old.values_batch_get, ["'교적부'"])
+                v_r = resp_old.get("valueRanges", [])
+                m_vals = v_r[0].get("values", []) if v_r else []
+
+            if len(m_vals) < 2:
                 continue
-            m_vals = vals_all[0]
             h_row = [str(c).strip() for c in m_vals[0]]
             if "사진" not in h_row or "이름" not in h_row:
                 continue
@@ -1157,20 +1241,17 @@ def append_member_record(
     if not p_url:
         p_url = match_existing_photo({"이름": clean_nm}, build_legacy_photo_lookup(ACTIVE_SHEET_ID))
 
-    actual_h = [str(h).strip() for h in ws_target.row_values(1)] if ws_target is not None else list(sheet_headers)
+    actual_h = safe_get_headers(ws_target, sheet_headers)
     if not actual_h:
         actual_h = list(ROSTER_2027_HEADERS)
 
     missing = [col for col in ["구분", "비고1", "비고2", "사진", "생년월일", "등록일", "변동일"] if col not in actual_h]
     if missing and ws_target is not None:
         start_c = len(actual_h) + 1
+        ensure_sheet_cols(ws_target, start_c + len(missing))
         h_cells = [gspread.Cell(1, start_c + i, mc) for i, mc in enumerate(missing)]
         actual_h.extend(missing)
-        try:
-            chunked_update(ws_target, h_cells)
-        except Exception:
-            ws_target.add_cols(5)
-            chunked_update(ws_target, h_cells)
+        chunked_update(ws_target, h_cells)
 
     h_map = {str(h).strip(): idx for idx, h in enumerate(actual_h)}
     new_row = [""] * len(actual_h)
@@ -1187,13 +1268,13 @@ def append_member_record(
     for k, v in field_vals.items():
         if k in h_map:
             new_row[h_map[k]] = v
-    ws_target.append_row(new_row)
+    gs_retry(ws_target.append_row, new_row)
 
 
 def get_all_data(year_str: str):
     sheet_id = YEAR_CONFIG[year_str]["sheet_id"]
     try:
-        worksheets = get_worksheets_for_sheet(sheet_id)
+        _, *worksheets = get_worksheets_for_sheet(sheet_id)
         values_list = fetch_sheet_values_by_id(sheet_id)
         dfs = []
         for vals in values_list:
@@ -1236,7 +1317,7 @@ def get_all_data(year_str: str):
             worksheets[7], df_b,
         )
     except Exception as e:
-        st.error(f"❌ {year_str}년 시트 로딩 오류: {e}")
+        st.error(f"❌ {year_str}년 시트 로딩 오류: {format_api_error(e)}")
         return (None, pd.DataFrame(), []) + (None, pd.DataFrame()) * 7
 
 
@@ -1404,45 +1485,45 @@ def edit_student_dialog(target_dict):
             e_memo2 = st.text_area("비고2 (특이사항)", value=get_memo2(target_dict))
 
             if st.form_submit_button("💾 저장", type="primary", use_container_width=True):
-                with st.spinner("저장 중..."):
-                    p_url = safe_str(target_dict.get("사진", ""))
-                    if staged_edit_photo:
-                        up_p = upload_staged_media(staged_edit_photo, e_name)
-                        if up_p:
-                            p_url = up_p
+                try:
+                    with st.spinner("저장 중..."):
+                        p_url = safe_str(target_dict.get("사진", ""))
+                        if staged_edit_photo:
+                            up_p = upload_staged_media(staged_edit_photo, e_name)
+                            if up_p:
+                                p_url = up_p
 
-                    if chosen_g == "비활성화 (직접입력)" or inact_direct_input.strip():
-                        reason_clean = inact_direct_input.strip() or "안나옴"
-                        e_gubun = reason_clean if reason_clean in INACTIVE_REASONS else f"비활성: {reason_clean}"
-                        if not e_change.strip():
-                            e_change = datetime.date.today().strftime("%Y-%m-%d")
-                    else:
-                        e_gubun = chosen_g
+                        if chosen_g == "비활성화 (직접입력)" or inact_direct_input.strip():
+                            reason_clean = inact_direct_input.strip() or "안나옴"
+                            e_gubun = reason_clean if reason_clean in INACTIVE_REASONS else f"비활성: {reason_clean}"
+                            if not e_change.strip():
+                                e_change = datetime.date.today().strftime("%Y-%m-%d")
+                        else:
+                            e_gubun = chosen_g
 
-                    r_idx = int(target_dict["sheet_row"])
-                    actual_headers = [str(h).strip() for h in ws.row_values(1)]
-                    missing_cols = [nc for nc in ["구분", "비고1", "비고2", "사진"] if nc not in actual_headers]
-                    if missing_cols:
-                        start_col = len(actual_headers) + 1
-                        h_cells = [gspread.Cell(1, start_col + i, mc) for i, mc in enumerate(missing_cols)]
-                        actual_headers.extend(missing_cols)
-                        try:
-                            chunked_update(ws, h_cells)
-                        except Exception:
-                            ws.add_cols(5)
+                        r_idx = int(target_dict["sheet_row"])
+                        actual_headers = safe_get_headers(ws, headers)
+                        missing_cols = [nc for nc in ["구분", "비고1", "비고2", "사진"] if nc not in actual_headers]
+                        if missing_cols:
+                            start_col = len(actual_headers) + 1
+                            ensure_sheet_cols(ws, start_col + len(missing_cols))
+                            h_cells = [gspread.Cell(1, start_col + i, mc) for i, mc in enumerate(missing_cols)]
+                            actual_headers.extend(missing_cols)
                             chunked_update(ws, h_cells)
 
-                    update_map = {
-                        "이름": e_name.strip(), "학년(담임)": e_class, "반": e_class, "생년월일": e_birth,
-                        "구분": e_gubun, "학교상태": e_gubun, "등록일": e_reg.strip(), "변동일": e_change.strip(),
-                        "학교": e_school.strip(), "부모(아빠/엄마)": e_parents.strip(), "연락처": e_phone.strip(),
-                        "주소": e_addr.strip(), "비고1": e_memo1.strip(), "비고2": e_memo2.strip(),
-                        "비고": e_memo1.strip(), "사진": p_url,
-                    }
-                    cells_to_update = [gspread.Cell(r_idx, actual_headers.index(k) + 1, str(v)) for k, v in update_map.items() if k in actual_headers]
-                    if cells_to_update:
-                        chunked_update(ws, cells_to_update)
-                finish_and_return(f"✅ '{e_name}' 정보가 저장되었습니다.", reset_media_keys=edit_photo_key)
+                        update_map = {
+                            "이름": e_name.strip(), "학년(담임)": e_class, "반": e_class, "생년월일": e_birth,
+                            "구분": e_gubun, "학교상태": e_gubun, "등록일": e_reg.strip(), "변동일": e_change.strip(),
+                            "학교": e_school.strip(), "부모(아빠/엄마)": e_parents.strip(), "연락처": e_phone.strip(),
+                            "주소": e_addr.strip(), "비고1": e_memo1.strip(), "비고2": e_memo2.strip(),
+                            "비고": e_memo1.strip(), "사진": p_url,
+                        }
+                        cells_to_update = [gspread.Cell(r_idx, actual_headers.index(k) + 1, str(v)) for k, v in update_map.items() if k in actual_headers]
+                        if cells_to_update:
+                            chunked_update(ws, cells_to_update)
+                    finish_and_return(f"✅ '{e_name}' 정보가 저장되었습니다.", reset_media_keys=edit_photo_key)
+                except Exception as err:
+                    st.error(f"❌ 저장 실패: {format_api_error(err)}")
 
     with tab_del:
         t_name = safe_str(target_dict.get("이름", ""))
@@ -1450,9 +1531,12 @@ def edit_student_dialog(target_dict):
         st.warning(f"⚠️ '{t_name}' ({t_class}) 님을 교적부에서 영구 삭제합니다.")
         confirm_del = st.checkbox("위 인원을 교적부에서 삭제하는 것에 동의합니다.", key=f"chk_del_{target_dict['sheet_row']}")
         if st.button("🗑️ 인원 완전 삭제", type="primary", disabled=not confirm_del, use_container_width=True):
-            with st.spinner("삭제 중..."):
-                ws.delete_rows(int(target_dict["sheet_row"]))
-            finish_and_return(f"🗑️ '{t_name}' 님이 삭제되었습니다.")
+            try:
+                with st.spinner("삭제 중..."):
+                    gs_retry(ws.delete_rows, int(target_dict["sheet_row"]))
+                finish_and_return(f"🗑️ '{t_name}' 님이 삭제되었습니다.")
+            except Exception as err:
+                st.error(f"❌ 삭제 실패: {format_api_error(err)}")
 
 
 # ==========================================
@@ -1499,19 +1583,22 @@ if st.session_state["current_menu"] == "🏫 반":
                 if not selected_targets or not final_target_class:
                     st.error("대상 인원과 배정할 반을 입력해주세요.")
                 else:
-                    with st.spinner("반편성 반영 중..."):
-                        actual_headers = [str(h).strip() for h in ws.row_values(1)]
-                        cells_upd = []
-                        for label_str in selected_targets:
-                            m_row = re.search(r"\(행(\d+)\)$", label_str)
-                            if m_row:
-                                r_i = int(m_row.group(1))
-                                for c_k in ["학년(담임)", "반"]:
-                                    if c_k in actual_headers:
-                                        cells_upd.append(gspread.Cell(r_i, actual_headers.index(c_k) + 1, final_target_class))
-                        if cells_upd:
-                            chunked_update(ws, cells_upd)
-                    finish_and_return(f"✅ {len(selected_targets)}명 → '{final_target_class}' 반편성 완료!")
+                    try:
+                        with st.spinner("반편성 반영 중..."):
+                            actual_headers = safe_get_headers(ws, headers)
+                            cells_upd = []
+                            for label_str in selected_targets:
+                                m_row = re.search(r"\(행(\d+)\)$", label_str)
+                                if m_row:
+                                    r_i = int(m_row.group(1))
+                                    for c_k in ["학년(담임)", "반"]:
+                                        if c_k in actual_headers:
+                                            cells_upd.append(gspread.Cell(r_i, actual_headers.index(c_k) + 1, final_target_class))
+                            if cells_upd:
+                                chunked_update(ws, cells_upd)
+                        finish_and_return(f"✅ {len(selected_targets)}명 → '{final_target_class}' 반편성 완료!")
+                    except Exception as err:
+                        st.error(f"❌ 반편성 오류: {format_api_error(err)}")
 
         with tab_rename:
             st.caption("특정 반 전체 인원의 '학년(담임)'에 담임 선생님 이름을 한 번에 반영합니다.")
@@ -1522,16 +1609,19 @@ if st.session_state["current_menu"] == "🏫 반":
                 if not dst_cls.strip():
                     st.error("새 반 이름을 입력해주세요.")
                 else:
-                    with st.spinner("반 이름 일괄 수정 중..."):
-                        target_rows = df[df[class_col] == src_cls]["sheet_row"].tolist()
-                        actual_headers = [str(h).strip() for h in ws.row_values(1)]
-                        cells_rn = [
-                            gspread.Cell(int(r_i), actual_headers.index(c_k) + 1, dst_cls.strip())
-                            for r_i in target_rows for c_k in ["학년(담임)", "반"] if c_k in actual_headers
-                        ]
-                        if cells_rn:
-                            chunked_update(ws, cells_rn)
-                    finish_and_return(f"✅ '{src_cls}' → '{dst_cls.strip()}' ({len(target_rows)}명) 변경 완료!")
+                    try:
+                        with st.spinner("반 이름 일괄 수정 중..."):
+                            target_rows = df[df[class_col] == src_cls]["sheet_row"].tolist()
+                            actual_headers = safe_get_headers(ws, headers)
+                            cells_rn = [
+                                gspread.Cell(int(r_i), actual_headers.index(c_k) + 1, dst_cls.strip())
+                                for r_i in target_rows for c_k in ["학년(담임)", "반"] if c_k in actual_headers
+                            ]
+                            if cells_rn:
+                                chunked_update(ws, cells_rn)
+                        finish_and_return(f"✅ '{src_cls}' → '{dst_cls.strip()}' ({len(target_rows)}명) 변경 완료!")
+                    except Exception as err:
+                        st.error(f"❌ 반 이름 수정 오류: {format_api_error(err)}")
 
     all_classes = existing_classes_sorted if sel_class_view == "전체반" else [sel_class_view]
     for cls_idx, cls_name in enumerate(all_classes):
@@ -1606,9 +1696,12 @@ if st.session_state["current_menu"] == "🏫 반":
                         if not new_n.strip():
                             st.error("이름을 입력해주세요.")
                         else:
-                            with st.spinner("등록 중..."):
-                                append_member_record(ws_target=ws, sheet_headers=headers, name=new_n, class_name=cls_name_str, gubun="새친구", birth_str=new_bd)
-                            finish_and_return(f"✅ '{new_n.strip()}' 님이 {cls_display_title} 새친구로 등록되었습니다.")
+                            try:
+                                with st.spinner("등록 중..."):
+                                    append_member_record(ws_target=ws, sheet_headers=headers, name=new_n, class_name=cls_name_str, gubun="새친구", birth_str=new_bd)
+                                finish_and_return(f"✅ '{new_n.strip()}' 님이 {cls_display_title} 새친구로 등록되었습니다.")
+                            except Exception as err:
+                                st.error(f"❌ 등록 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "✅ 출석":
     st.markdown(f"#### ✅ {current_year}년 주간 출석 체크")
@@ -1698,67 +1791,68 @@ elif st.session_state["current_menu"] == "✅ 출석":
                                         new_att[str(row["sheet_row"])] = st.toggle(row["이름"], value=is_on, key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}")
 
         if st.form_submit_button("💾 출석 저장 및 통계 반영", type="primary", use_container_width=True):
-            with st.spinner("저장 중..."):
-                actual_h = [str(h).strip() for h in ws.row_values(1)]
-                target_c = actual_h.index(sel_w) + 1 if sel_w in actual_h else len(actual_h) + 1
-                if sel_w not in actual_h:
-                    try:
-                        ws.update_cell(1, target_c, sel_w)
-                    except Exception:
-                        ws.add_cols(10)
-                        ws.update_cell(1, target_c, sel_w)
+            try:
+                with st.spinner("저장 중..."):
+                    actual_h = safe_get_headers(ws, headers)
+                    target_c = actual_h.index(sel_w) + 1 if sel_w in actual_h else len(actual_h) + 1
+                    if sel_w not in actual_h:
+                        ensure_sheet_cols(ws, target_c)
+                        gs_retry(ws.update_cell, 1, target_c, sel_w)
 
-                if not is_skip:
-                    cells_to_update = [gspread.Cell(int(r_str), target_c, "1" if v else "") for r_str, v in new_att.items()]
-                    if cells_to_update:
-                        chunked_update(ws, cells_to_update)
+                    if not is_skip:
+                        cells_to_update = [gspread.Cell(int(r_str), target_c, "1" if v else "") for r_str, v in new_att.items()]
+                        if cells_to_update:
+                            chunked_update(ws, cells_to_update)
 
-                valid_df = df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
-                if sel_w not in valid_df.columns:
-                    valid_df[sel_w] = ""
-                if is_skip:
-                    save_s_p, save_t_p = 0, 0
-                else:
-                    for r_str, v in new_att.items():
-                        valid_df.loc[valid_df["sheet_row"] == int(r_str), sel_w] = "1" if v else ""
-                    save_s_p = len(valid_df[(valid_df["role"] == "student") & (valid_df[sel_w].astype(str).str.strip() == "1")])
-                    save_t_p = len(valid_df[(valid_df["role"].isin(["teacher", "pastor"])) & (valid_df[sel_w].astype(str).str.strip() == "1")])
+                    valid_df = df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
+                    if sel_w not in valid_df.columns:
+                        valid_df[sel_w] = ""
+                    if is_skip:
+                        save_s_p, save_t_p = 0, 0
+                    else:
+                        for r_str, v in new_att.items():
+                            valid_df.loc[valid_df["sheet_row"] == int(r_str), sel_w] = "1" if v else ""
+                        save_s_p = len(valid_df[(valid_df["role"] == "student") & (valid_df[sel_w].astype(str).str.strip() == "1")])
+                        save_t_p = len(valid_df[(valid_df["role"].isin(["teacher", "pastor"])) & (valid_df[sel_w].astype(str).str.strip() == "1")])
 
-                student_count = len(valid_df[valid_df["role"] == "student"])
-                teacher_count = len(valid_df[valid_df["role"].isin(["teacher", "pastor"])])
+                    student_count = len(valid_df[valid_df["role"] == "student"])
+                    teacher_count = len(valid_df[valid_df["role"].isin(["teacher", "pastor"])])
 
-                stat_headers = [str(h).strip() for h in ws_stat.row_values(1)]
-                norm = lambda t: re.sub(r"\s+", "", str(t))
-                h_map = {norm(h): idx for idx, h in enumerate(stat_headers)}
+                    stat_headers = safe_get_headers(ws_stat, list(df_stat.columns) if not df_stat.empty else [])
+                    norm = lambda t: re.sub(r"\s+", "", str(t))
+                    h_map = {norm(h): idx for idx, h in enumerate(stat_headers)}
 
-                req_h = ["주차", "행사명", "유년부 재적", "유년부 출석", "추가", "유년부 합계", "교사재적", "교사출석", "총합", "비고", "업데이트일시"]
-                missing = [h for h in req_h if norm(h) not in h_map]
-                if missing:
-                    start_col = len(stat_headers) + 1
-                    h_cells = [gspread.Cell(1, start_col + i, mh) for i, mh in enumerate(missing)]
-                    for mh in missing:
-                        stat_headers.append(mh)
-                        h_map[norm(mh)] = len(stat_headers) - 1
-                    chunked_update(ws_stat, h_cells)
+                    req_h = ["주차", "행사명", "유년부 재적", "유년부 출석", "추가", "유년부 합계", "교사재적", "교사출석", "총합", "비고", "업데이트일시"]
+                    missing = [h for h in req_h if norm(h) not in h_map]
+                    if missing:
+                        start_col = len(stat_headers) + 1
+                        ensure_sheet_cols(ws_stat, start_col + len(missing))
+                        h_cells = [gspread.Cell(1, start_col + i, mh) for i, mh in enumerate(missing)]
+                        for mh in missing:
+                            stat_headers.append(mh)
+                            h_map[norm(mh)] = len(stat_headers) - 1
+                        chunked_update(ws_stat, h_cells)
 
-                new_row = [""] * len(stat_headers)
-                val_map = {
-                    norm("주차"): sel_w, norm("행사명"): event_text, norm("유년부 재적"): student_count,
-                    norm("유년부 출석"): save_s_p, norm("추가"): guest_in, norm("유년부 합계"): save_s_p + guest_in,
-                    norm("교사재적"): teacher_count, norm("교사출석"): save_t_p, norm("총합"): save_s_p + guest_in + save_t_p,
-                    norm("비고"): custom_note, norm("업데이트일시"): str(datetime.datetime.now()),
-                }
-                for k, v in val_map.items():
-                    if k in h_map:
-                        new_row[h_map[k]] = v
+                    new_row = [""] * len(stat_headers)
+                    val_map = {
+                        norm("주차"): sel_w, norm("행사명"): event_text, norm("유년부 재적"): student_count,
+                        norm("유년부 출석"): save_s_p, norm("추가"): guest_in, norm("유년부 합계"): save_s_p + guest_in,
+                        norm("교사재적"): teacher_count, norm("교사출석"): save_t_p, norm("총합"): save_s_p + guest_in + save_t_p,
+                        norm("비고"): custom_note, norm("업데이트일시"): str(datetime.datetime.now()),
+                    }
+                    for k, v in val_map.items():
+                        if k in h_map:
+                            new_row[h_map[k]] = v
 
-                match_stat = df_stat[df_stat["주차"] == sel_w] if not df_stat.empty and "주차" in df_stat.columns else pd.DataFrame()
-                if not match_stat.empty:
-                    row_idx = int(match_stat.iloc[0]["sheet_row"])
-                    chunked_update(ws_stat, [gspread.Cell(row_idx, c_i + 1, str(val)) for c_i, val in enumerate(new_row)])
-                else:
-                    ws_stat.append_row([str(v) for v in new_row])
-            finish_and_return(f"✅ {sel_w} 출석 및 통계가 저장되었습니다.")
+                    match_stat = df_stat[df_stat["주차"] == sel_w] if not df_stat.empty and "주차" in df_stat.columns else pd.DataFrame()
+                    if not match_stat.empty:
+                        row_idx = int(match_stat.iloc[0]["sheet_row"])
+                        chunked_update(ws_stat, [gspread.Cell(row_idx, c_i + 1, str(val)) for c_i, val in enumerate(new_row)])
+                    else:
+                        gs_retry(ws_stat.append_row, [str(v) for v in new_row])
+                finish_and_return(f"✅ {sel_w} 출석 및 통계가 저장되었습니다.")
+            except Exception as err:
+                st.error(f"❌ 출석 저장 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "📋 교적부 관리":
     st.markdown(f"#### 📋 {current_year}년 교적부 관리")
@@ -1768,22 +1862,22 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
         matched_cnt = int((df["사진"].apply(lambda x: safe_str(x).startswith("http"))).sum()) if "사진" in df.columns else 0
         with st.expander(f"🖼️ 기존 사진 연결 현황 ({matched_cnt}/{len(df)}명 연결됨)", expanded=False):
             if st.button("💾 연결된 사진 URL 시트에 반영", use_container_width=True, type="primary"):
-                with st.spinner("연결된 사진 URL 저장 중..."):
-                    actual_h = [str(h).strip() for h in ws.row_values(1)]
-                    if "사진" not in actual_h:
-                        try:
-                            ws.update_cell(1, len(actual_h) + 1, "사진")
-                        except Exception:
-                            ws.add_cols(5)
-                            ws.update_cell(1, len(actual_h) + 1, "사진")
-                        actual_h.append("사진")
-                    p_col_idx = actual_h.index("사진") + 1
-                    cells_p = [
-                        gspread.Cell(int(r_item["sheet_row"]), p_col_idx, safe_str(r_item.get("사진", "")))
-                        for _, r_item in df.iterrows() if safe_str(r_item.get("사진", "")).startswith("http")
-                    ]
-                    chunked_update(ws, cells_p)
-                finish_and_return(f"✅ {len(cells_p)}명의 사진 URL을 시트에 반영했습니다.")
+                try:
+                    with st.spinner("연결된 사진 URL 저장 중..."):
+                        actual_h = safe_get_headers(ws, headers)
+                        if "사진" not in actual_h:
+                            ensure_sheet_cols(ws, len(actual_h) + 1)
+                            gs_retry(ws.update_cell, 1, len(actual_h) + 1, "사진")
+                            actual_h.append("사진")
+                        p_col_idx = actual_h.index("사진") + 1
+                        cells_p = [
+                            gspread.Cell(int(r_item["sheet_row"]), p_col_idx, safe_str(r_item.get("사진", "")))
+                            for _, r_item in df.iterrows() if safe_str(r_item.get("사진", "")).startswith("http")
+                        ]
+                        chunked_update(ws, cells_p)
+                    finish_and_return(f"✅ {len(cells_p)}명의 사진 URL을 시트에 반영했습니다.")
+                except Exception as err:
+                    st.error(f"❌ 반영 실패: {format_api_error(err)}")
         st.dataframe(df[available_cols], use_container_width=True, hide_index=True)
 
     elif m_sub == "➕ 인원추가":
@@ -1809,16 +1903,19 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
                 if not n_name.strip() or not n_class:
                     st.error("이름과 반/학년을 입력해주세요.")
                 else:
-                    with st.spinner("등록 중..."):
-                        is_inact_new = (n_gubun_sel == "비활성화 (직접입력)") or bool(n_inact_direct.strip())
-                        r_txt = n_inact_direct.strip() or "안나옴"
-                        final_g = (r_txt if r_txt in INACTIVE_REASONS else f"비활성: {r_txt}") if is_inact_new else n_gubun_sel
-                        append_member_record(
-                            ws_target=ws, sheet_headers=headers, name=n_name, class_name=n_class, gubun=final_g,
-                            birth_str=n_birth, reg_date_str=n_reg, school=n_school, memo1=n_memo1, memo2=n_memo2,
-                            staged_photo=staged_add_photo, is_inactive_flag=is_inact_new,
-                        )
-                    finish_and_return(f"✅ '{n_name.strip()}' ({final_g}) 등록 완료!", "m_sub", "👀 전체보기", reset_media_keys=add_m_photo_key)
+                    try:
+                        with st.spinner("등록 중..."):
+                            is_inact_new = (n_gubun_sel == "비활성화 (직접입력)") or bool(n_inact_direct.strip())
+                            r_txt = n_inact_direct.strip() or "안나옴"
+                            final_g = (r_txt if r_txt in INACTIVE_REASONS else f"비활성: {r_txt}") if is_inact_new else n_gubun_sel
+                            append_member_record(
+                                ws_target=ws, sheet_headers=headers, name=n_name, class_name=n_class, gubun=final_g,
+                                birth_str=n_birth, reg_date_str=n_reg, school=n_school, memo1=n_memo1, memo2=n_memo2,
+                                staged_photo=staged_add_photo, is_inactive_flag=is_inact_new,
+                            )
+                        finish_and_return(f"✅ '{n_name.strip()}' ({final_g}) 등록 완료!", "m_sub", "👀 전체보기", reset_media_keys=add_m_photo_key)
+                    except Exception as err:
+                        st.error(f"❌ 등록 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "🌱 새친구":
     st.markdown(f"#### 🌱 {current_year}년 새친구 명단")
@@ -1905,10 +2002,13 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
             new_p_name = st.selectbox("기도자 선택", registered_names) if registered_names else st.text_input("기도자 이름")
             new_p_memo = st.text_input("비고")
             if st.form_submit_button("💾 저장 (날짜순 정렬)", type="primary", use_container_width=True):
-                with st.spinner("저장 및 정렬 중..."):
-                    ws_p.append_row([str(len(df_p) + 1), new_p_date, new_p_name, new_p_memo.strip()])
-                    sync_sheet_sorted_by_date(ws_p, min_cols=4)
-                finish_and_return("✅ 기도순서 기록 완료!", "p_sub", "👀 보기")
+                try:
+                    with st.spinner("저장 및 정렬 중..."):
+                        gs_retry(ws_p.append_row, [str(len(df_p) + 1), new_p_date, new_p_name, new_p_memo.strip()])
+                        sync_sheet_sorted_by_date(ws_p, min_cols=4)
+                    finish_and_return("✅ 기도순서 기록 완료!", "p_sub", "👀 보기")
+                except Exception as err:
+                    st.error(f"❌ 저장 실패: {format_api_error(err)}")
     elif p_sub == "📝 수정" and not df_p_calc.empty:
         p_options = ["선택"] + df_p_calc.apply(lambda r: f"[{r.get('날짜', '')}] {r.get('이름', '')}", axis=1).tolist()
         sel_p_idx = st.selectbox("수정 대상", range(len(p_options)), format_func=lambda x: p_options[x])
@@ -1919,19 +2019,25 @@ elif st.session_state["current_menu"] == "🙏 기도순서":
                 e_p_name = st.text_input("기도자", value=safe_str(target_p.get("이름", "")))
                 e_p_memo = st.text_input("비고", value=safe_str(target_p.get("비고", "")))
                 if st.form_submit_button("💾 수정 (날짜순 정렬)", type="primary", use_container_width=True):
-                    with st.spinner("수정 및 정렬 중..."):
-                        r_idx = int(target_p["sheet_row"])
-                        chunked_update(ws_p, [gspread.Cell(r_idx, 2, e_p_date), gspread.Cell(r_idx, 3, e_p_name.strip()), gspread.Cell(r_idx, 4, e_p_memo.strip())])
-                        sync_sheet_sorted_by_date(ws_p, min_cols=4)
-                    finish_and_return("✅ 기도순서 수정 완료!", "p_sub", "👀 보기")
+                    try:
+                        with st.spinner("수정 및 정렬 중..."):
+                            r_idx = int(target_p["sheet_row"])
+                            chunked_update(ws_p, [gspread.Cell(r_idx, 2, e_p_date), gspread.Cell(r_idx, 3, e_p_name.strip()), gspread.Cell(r_idx, 4, e_p_memo.strip())])
+                            sync_sheet_sorted_by_date(ws_p, min_cols=4)
+                        finish_and_return("✅ 기도순서 수정 완료!", "p_sub", "👀 보기")
+                    except Exception as err:
+                        st.error(f"❌ 수정 실패: {format_api_error(err)}")
     elif p_sub == "🚨 삭제" and not df_p_calc.empty:
         p_options = ["선택"] + df_p_calc.apply(lambda r: f"[{r.get('날짜', '')}] {r.get('이름', '')}", axis=1).tolist()
         sel_p_idx = st.selectbox("삭제 대상", range(len(p_options)), format_func=lambda x: p_options[x], key="del_p")
         if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and sel_p_idx > 0:
-            with st.spinner("삭제 및 재정렬 중..."):
-                ws_p.delete_rows(int(df_p_calc.iloc[sel_p_idx - 1]["sheet_row"]))
-                sync_sheet_sorted_by_date(ws_p, min_cols=4)
-            finish_and_return("✅ 기도순서 삭제 완료!", "p_sub", "👀 보기")
+            try:
+                with st.spinner("삭제 및 재정렬 중..."):
+                    gs_retry(ws_p.delete_rows, int(df_p_calc.iloc[sel_p_idx - 1]["sheet_row"]))
+                    sync_sheet_sorted_by_date(ws_p, min_cols=4)
+                finish_and_return("✅ 기도순서 삭제 완료!", "p_sub", "👀 보기")
+            except Exception as err:
+                st.error(f"❌ 삭제 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "📝 주보":
     st.markdown(f"#### 📝 {current_year}년 주보 조회 및 등록/수정")
@@ -1975,20 +2081,26 @@ elif st.session_state["current_menu"] == "📝 주보":
             with st.form(f"bulletin_integrated_form_{current_year}_{w_str}"):
                 memo_in = st.text_input("📝 비고", value=old_memo)
                 if st.form_submit_button("💾 주보 저장", type="primary", use_container_width=True):
-                    with st.spinner("저장 중..."):
-                        url1 = (upload_staged_media(staged_b1, f"{current_year}_주보_{w_str}_1") or old_img1) if staged_b1 else old_img1
-                        url2 = (upload_staged_media(staged_b2, f"{current_year}_주보_{w_str}_2") or old_img2) if staged_b2 else old_img2
-                        now_str = str(datetime.datetime.now())
-                        if not existing_data.empty:
-                            row_idx = int(existing_data.iloc[0]["sheet_row"])
-                            chunked_update(ws_b, [gspread.Cell(row_idx, 3, url1), gspread.Cell(row_idx, 4, url2), gspread.Cell(row_idx, 5, memo_in.strip()), gspread.Cell(row_idx, 6, now_str)])
-                        else:
-                            ws_b.append_row([w_str, d_str, url1, url2, memo_in.strip(), now_str])
-                    finish_and_return(f"✅ {w_str} 주보 저장 완료!", reset_media_keys=[b1_key, b2_key])
+                    try:
+                        with st.spinner("저장 중..."):
+                            url1 = (upload_staged_media(staged_b1, f"{current_year}_주보_{w_str}_1") or old_img1) if staged_b1 else old_img1
+                            url2 = (upload_staged_media(staged_b2, f"{current_year}_주보_{w_str}_2") or old_img2) if staged_b2 else old_img2
+                            now_str = str(datetime.datetime.now())
+                            if not existing_data.empty:
+                                row_idx = int(existing_data.iloc[0]["sheet_row"])
+                                chunked_update(ws_b, [gspread.Cell(row_idx, 3, url1), gspread.Cell(row_idx, 4, url2), gspread.Cell(row_idx, 5, memo_in.strip()), gspread.Cell(row_idx, 6, now_str)])
+                            else:
+                                gs_retry(ws_b.append_row, [w_str, d_str, url1, url2, memo_in.strip(), now_str])
+                        finish_and_return(f"✅ {w_str} 주보 저장 완료!", reset_media_keys=[b1_key, b2_key])
+                    except Exception as err:
+                        st.error(f"❌ 주보 저장 실패: {format_api_error(err)}")
 
             if not existing_data.empty and st.button("🗑️ 이 주차 주보 삭제", use_container_width=True, key=f"del_b_{w_str}"):
-                ws_b.delete_rows(int(existing_data.iloc[0]["sheet_row"]))
-                finish_and_return(f"🗑️ {w_str} 주보 삭제 완료!")
+                try:
+                    gs_retry(ws_b.delete_rows, int(existing_data.iloc[0]["sheet_row"]))
+                    finish_and_return(f"🗑️ {w_str} 주보 삭제 완료!")
+                except Exception as err:
+                    st.error(f"❌ 삭제 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "⚙️ 행사":
     st.markdown(f"#### ⚙️ {current_year}년 행사 기록")
@@ -2009,7 +2121,6 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
         match = df_act[df_act["sheet_row"] == row_id]
         return f"{safe_str(match.iloc[0].get('날짜', ''))} | {safe_str(match.iloc[0].get('활동명', ''))}" if not match.empty else "알 수 없음"
 
-    # 1월부터 순서대로 (날짜 오름차순) 정렬
     sorted_act_df = pd.DataFrame()
     if not df_act.empty and "날짜" in df_act.columns:
         sorted_act_df = df_act.copy()
@@ -2090,23 +2201,26 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                 if not a_t.strip():
                     st.error("행사명을 입력해주세요.")
                 else:
-                    with st.spinner("저장 및 사진 업로드 중..."):
-                        urls = [""] * 15
-                        for idx_f, item_f in enumerate(staged_ev_media[:15]):
-                            up_url = upload_staged_media(item_f, a_t)
-                            if up_url:
-                                urls[idx_f] = up_url
-                        act_h = [str(h).strip() for h in ws_act.row_values(1)]
-                        h_map = {str(h).strip(): idx for idx, h in enumerate(act_h)}
-                        new_row = [""] * len(act_h)
-                        for k, v in [("날짜", a_d.strftime("%Y-%m-%d")), ("활동명", a_t.strip()), ("세부내용", a_c), ("공지사항", a_n), ("등록일", str(datetime.datetime.now()))]:
-                            if k in h_map:
-                                new_row[h_map[k]] = v
-                        for k in range(1, 16):
-                            if f"사진{k}" in h_map:
-                                new_row[h_map[f"사진{k}"]] = urls[k - 1]
-                        ws_act.append_row(new_row)
-                    finish_and_return(f"✅ '{a_t.strip()}' 행사 등록 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ev_add_key)
+                    try:
+                        with st.spinner("저장 및 사진 업로드 중..."):
+                            urls = [""] * 15
+                            for idx_f, item_f in enumerate(staged_ev_media[:15]):
+                                up_url = upload_staged_media(item_f, a_t)
+                                if up_url:
+                                    urls[idx_f] = up_url
+                            act_h = safe_get_headers(ws_act, list(df_act.columns) if not df_act.empty else [])
+                            h_map = {str(h).strip(): idx for idx, h in enumerate(act_h)}
+                            new_row = [""] * len(act_h)
+                            for k, v in [("날짜", a_d.strftime("%Y-%m-%d")), ("활동명", a_t.strip()), ("세부내용", a_c), ("공지사항", a_n), ("등록일", str(datetime.datetime.now()))]:
+                                if k in h_map:
+                                    new_row[h_map[k]] = v
+                            for k in range(1, 16):
+                                if f"사진{k}" in h_map:
+                                    new_row[h_map[f"사진{k}"]] = urls[k - 1]
+                            gs_retry(ws_act.append_row, new_row)
+                        finish_and_return(f"✅ '{a_t.strip()}' 행사 등록 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ev_add_key)
+                    except Exception as err:
+                        st.error(f"❌ 행사 저장 실패: {format_api_error(err)}")
 
     elif e_sub == "📝 수정" and not sorted_act_df.empty:
         sel_edit = st.selectbox("수정할 행사 (1월→12월 순)", ["선택"] + sorted_act_df["sheet_row"].tolist(), format_func=format_event)
@@ -2138,28 +2252,34 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
                             del_flags[idx_u] = p2.checkbox(f"{idx_u + 1}번 미디어 삭제", key=f"del_ev_m_{t_row_id}_{idx_u}")
 
                 if st.form_submit_button("📝 수정 저장", type="primary", use_container_width=True):
-                    with st.spinner("저장 중..."):
-                        final_urls = ["" if del_flags[i] else existing_urls[i] for i in range(15)]
-                        if staged_ed_media:
-                            empty_slots = [idx_e for idx_e, val_u in enumerate(final_urls) if not val_u.startswith("http")]
-                            for item_f, slot_i in zip(staged_ed_media, empty_slots):
-                                up_u = upload_staged_media(item_f, e_t)
-                                if up_u:
-                                    final_urls[slot_i] = up_u
-                        act_h = [str(h).strip() for h in ws_act.row_values(1)]
-                        update_map = {"날짜": e_d.strftime("%Y-%m-%d"), "활동명": e_t.strip(), "세부내용": e_c, "공지사항": e_n}
-                        for k in range(1, 16):
-                            update_map[f"사진{k}"] = final_urls[k - 1]
-                        cells_to_update = [gspread.Cell(t_row_id, act_h.index(k) + 1, str(v)) for k, v in update_map.items() if k in act_h]
-                        if cells_to_update:
-                            chunked_update(ws_act, cells_to_update)
-                    finish_and_return(f"✅ '{e_t}' 행사 수정 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ev_ed_key)
+                    try:
+                        with st.spinner("저장 중..."):
+                            final_urls = ["" if del_flags[i] else existing_urls[i] for i in range(15)]
+                            if staged_ed_media:
+                                empty_slots = [idx_e for idx_e, val_u in enumerate(final_urls) if not val_u.startswith("http")]
+                                for item_f, slot_i in zip(staged_ed_media, empty_slots):
+                                    up_u = upload_staged_media(item_f, e_t)
+                                    if up_u:
+                                        final_urls[slot_i] = up_u
+                            act_h = safe_get_headers(ws_act, list(df_act.columns) if not df_act.empty else [])
+                            update_map = {"날짜": e_d.strftime("%Y-%m-%d"), "활동명": e_t.strip(), "세부내용": e_c, "공지사항": e_n}
+                            for k in range(1, 16):
+                                update_map[f"사진{k}"] = final_urls[k - 1]
+                            cells_to_update = [gspread.Cell(t_row_id, act_h.index(k) + 1, str(v)) for k, v in update_map.items() if k in act_h]
+                            if cells_to_update:
+                                chunked_update(ws_act, cells_to_update)
+                        finish_and_return(f"✅ '{e_t}' 행사 수정 완료!", "e_sub", "📂 보기 및 PDF", reset_media_keys=ev_ed_key)
+                    except Exception as err:
+                        st.error(f"❌ 수정 실패: {format_api_error(err)}")
 
     elif e_sub == "🚨 삭제" and not sorted_act_df.empty:
         sel_del = st.selectbox("삭제할 행사 (1월→12월 순)", ["선택"] + sorted_act_df["sheet_row"].tolist(), format_func=format_event, key="del_e")
         if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and sel_del != "선택":
-            ws_act.delete_rows(int(sel_del))
-            finish_and_return("✅ 행사 삭제 완료!", "e_sub", "📂 보기 및 PDF")
+            try:
+                gs_retry(ws_act.delete_rows, int(sel_del))
+                finish_and_return("✅ 행사 삭제 완료!", "e_sub", "📂 보기 및 PDF")
+            except Exception as err:
+                st.error(f"❌ 삭제 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "📊 통계":
     st.markdown(f"#### 📊 {current_year}년 통계 및 누적 출석")
@@ -2254,9 +2374,12 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
             s_c1, s_c2 = st.columns([2, 1.4], gap="small")
             sort_dir = s_c1.radio("정렬 순서", ["🔼 날짜순 (오래된순)", "🔽 최신 날짜순"], horizontal=True, label_visibility="collapsed", key="rcpt_sort_dir")
             if s_c2.button("🔄 시트 날짜순 정리", use_container_width=True):
-                with st.spinner("구글 시트를 날짜순으로 정렬 중..."):
-                    sync_sheet_sorted_by_date(ws_r, min_cols=7)
-                finish_and_return("✅ 영수증 시트를 날짜순으로 정렬했습니다!", "rcpt_sub", "👀 조회")
+                try:
+                    with st.spinner("구글 시트를 날짜순으로 정렬 중..."):
+                        sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                    finish_and_return("✅ 영수증 시트를 날짜순으로 정렬했습니다!", "rcpt_sub", "👀 조회")
+                except Exception as err:
+                    st.error(f"❌ 정렬 실패: {format_api_error(err)}")
 
             valid_r_dates = df_r_calc["날짜_dt"].dropna()
             min_d = valid_r_dates.min().date() if not valid_r_dates.empty else datetime.date.today()
@@ -2351,11 +2474,14 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                 if not rc_vendor.strip() or rc_cost == 0:
                     st.error("구매처와 비용을 입력해주세요.")
                 else:
-                    with st.spinner("저장 및 날짜순 정렬 중..."):
-                        p_url = upload_staged_media(staged_rcpt_photo, f"영수증_{rc_vendor}") if staged_rcpt_photo else ""
-                        ws_r.append_row([len(df_r) + 1 if not df_r.empty else 1, rc_date, rc_vendor.strip(), rc_detail.strip(), format_won(rc_cost), rc_memo.strip(), p_url])
-                        sync_sheet_sorted_by_date(ws_r, min_cols=7)
-                    finish_and_return(f"✅ '{rc_vendor.strip()}' 영수증 등록 및 날짜순 정렬 완료!", "rcpt_sub", "👀 조회", reset_media_keys=rcpt_add_key)
+                    try:
+                        with st.spinner("저장 및 날짜순 정렬 중..."):
+                            p_url = upload_staged_media(staged_rcpt_photo, f"영수증_{rc_vendor}") if staged_rcpt_photo else ""
+                            gs_retry(ws_r.append_row, [len(df_r) + 1 if not df_r.empty else 1, rc_date, rc_vendor.strip(), rc_detail.strip(), format_won(rc_cost), rc_memo.strip(), p_url])
+                            sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                        finish_and_return(f"✅ '{rc_vendor.strip()}' 영수증 등록 및 날짜순 정렬 완료!", "rcpt_sub", "👀 조회", reset_media_keys=rcpt_add_key)
+                    except Exception as err:
+                        st.error(f"❌ 등록 실패: {format_api_error(err)}")
 
     elif r_sub == "📝 수정" and not df_r_calc.empty:
         opts = ["선택"] + df_r_calc.apply(lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('구매처', ''))} · {format_won(r.get('비용', 0))}", axis=1).tolist()
@@ -2371,25 +2497,31 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                 e_c = st.number_input("비용", value=parse_int_safe(target.get("비용", 0)), step=1000)
                 e_m = st.text_input("비고", value=safe_str(target.get("비고", "")))
                 if st.form_submit_button("💾 수정 저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
-                    with st.spinner("저장 및 날짜순 정렬 중..."):
-                        p_url = safe_str(target.get("영수증사진", ""))
-                        if staged_ed_rcpt:
-                            up_p = upload_staged_media(staged_ed_rcpt, f"영수증_{e_v}")
-                            if up_p:
-                                p_url = up_p
-                        r_idx = int(target["sheet_row"])
-                        chunked_update(ws_r, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_v.strip()), gspread.Cell(r_idx, 4, e_dt.strip()), gspread.Cell(r_idx, 5, format_won(e_c)), gspread.Cell(r_idx, 6, e_m.strip()), gspread.Cell(r_idx, 7, p_url)])
-                        sync_sheet_sorted_by_date(ws_r, min_cols=7)
-                    finish_and_return("✅ 영수증 수정 및 날짜순 정렬 완료!", "rcpt_sub", "👀 조회", reset_media_keys=rcpt_ed_key)
+                    try:
+                        with st.spinner("저장 및 날짜순 정렬 중..."):
+                            p_url = safe_str(target.get("영수증사진", ""))
+                            if staged_ed_rcpt:
+                                up_p = upload_staged_media(staged_ed_rcpt, f"영수증_{e_v}")
+                                if up_p:
+                                    p_url = up_p
+                            r_idx = int(target["sheet_row"])
+                            chunked_update(ws_r, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_v.strip()), gspread.Cell(r_idx, 4, e_dt.strip()), gspread.Cell(r_idx, 5, format_won(e_c)), gspread.Cell(r_idx, 6, e_m.strip()), gspread.Cell(r_idx, 7, p_url)])
+                            sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                        finish_and_return("✅ 영수증 수정 및 날짜순 정렬 완료!", "rcpt_sub", "👀 조회", reset_media_keys=rcpt_ed_key)
+                    except Exception as err:
+                        st.error(f"❌ 수정 실패: {format_api_error(err)}")
 
     elif r_sub == "🚨 삭제" and not df_r_calc.empty:
         opts = ["선택"] + df_r_calc.apply(lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('구매처', ''))} · {format_won(r.get('비용', 0))}", axis=1).tolist()
         sel_idx = st.selectbox("삭제 대상 (날짜순)", range(len(opts)), format_func=lambda x: opts[x], key="del_r")
         if st.button("🚨 삭제 실행", type="primary", use_container_width=True) and sel_idx > 0:
-            with st.spinner("삭제 및 번호 재정렬 중..."):
-                ws_r.delete_rows(int(df_r_calc.iloc[sel_idx - 1]["sheet_row"]))
-                sync_sheet_sorted_by_date(ws_r, min_cols=7)
-            finish_and_return("✅ 영수증 삭제 완료!", "rcpt_sub", "👀 조회")
+            try:
+                with st.spinner("삭제 및 번호 재정렬 중..."):
+                    gs_retry(ws_r.delete_rows, int(df_r_calc.iloc[sel_idx - 1]["sheet_row"]))
+                    sync_sheet_sorted_by_date(ws_r, min_cols=7)
+                finish_and_return("✅ 영수증 삭제 완료!", "rcpt_sub", "👀 조회")
+            except Exception as err:
+                st.error(f"❌ 삭제 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and is_admin_user:
     st.markdown(f"#### 💰 {current_year}년 교사 회비 장부")
@@ -2485,10 +2617,13 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
         btn_d1, btn_d2 = st.columns(2, gap="small")
         btn_d1.download_button("📄 회비장부 인쇄/PDF 보고서 (HTML)", data=html_ledger.encode("utf-8"), file_name=f"{current_year}_교사회비사용내역_{datetime.date.today()}.html", mime="text/html", use_container_width=True)
         if btn_d2.button("🔄 회비 시트 날짜순 정리", use_container_width=True):
-            with st.spinner("회비 시트를 날짜순으로 정렬 중..."):
-                sync_sheet_sorted_by_date(ws_in, min_cols=5)
-                sync_sheet_sorted_by_date(ws_out, min_cols=6)
-            finish_and_return("✅ 회비 시트를 날짜순으로 정렬했습니다!", "dues_sub", "👀 전체 조회")
+            try:
+                with st.spinner("회비 시트를 날짜순으로 정렬 중..."):
+                    sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                    sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                finish_and_return("✅ 회비 시트를 날짜순으로 정렬했습니다!", "dues_sub", "👀 전체 조회")
+            except Exception as err:
+                st.error(f"❌ 정렬 실패: {format_api_error(err)}")
 
     elif l_sub == "➕ 등록":
         reg_sub = render_sub_radio("dues_reg_sub", ["📥 입금 등록", "📤 지출 등록"])
@@ -2505,10 +2640,13 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                     if not in_name.strip() or in_amount == 0:
                         st.error("입금자명과 입금액을 입력해주세요.")
                     else:
-                        with st.spinner("저장 및 정렬 중..."):
-                            ws_in.append_row([len(df_in) + 1 if not df_in.empty else 1, in_date, in_name.strip(), format_won(in_amount), in_memo.strip()])
-                            sync_sheet_sorted_by_date(ws_in, min_cols=5)
-                        finish_and_return("✅ 입금 내역 등록 및 날짜순 정렬 완료!", "dues_sub", "👀 전체 조회")
+                        try:
+                            with st.spinner("저장 및 정렬 중..."):
+                                gs_retry(ws_in.append_row, [len(df_in) + 1 if not df_in.empty else 1, in_date, in_name.strip(), format_won(in_amount), in_memo.strip()])
+                                sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                            finish_and_return("✅ 입금 내역 등록 및 날짜순 정렬 완료!", "dues_sub", "👀 전체 조회")
+                        except Exception as err:
+                            st.error(f"❌ 등록 실패: {format_api_error(err)}")
         else:
             if not df_out_sorted.empty:
                 with st.expander("📋 기존 지출 내역 보기 (날짜순)", expanded=False):
@@ -2525,11 +2663,14 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                     if not out_detail.strip() or out_amount == 0:
                         st.error("지출 내용과 금액을 입력해주세요.")
                     else:
-                        with st.spinner("저장 및 정렬 중..."):
-                            p_url = upload_staged_media(staged_out_photo, f"회비지출_{out_detail}") if staged_out_photo else ""
-                            ws_out.append_row([len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail.strip(), format_won(out_amount), out_memo.strip(), p_url])
-                            sync_sheet_sorted_by_date(ws_out, min_cols=6)
-                        finish_and_return("✅ 지출 내역 등록 및 날짜순 정렬 완료!", "dues_sub", "👀 전체 조회", reset_media_keys=out_add_key)
+                        try:
+                            with st.spinner("저장 및 정렬 중..."):
+                                p_url = upload_staged_media(staged_out_photo, f"회비지출_{out_detail}") if staged_out_photo else ""
+                                gs_retry(ws_out.append_row, [len(df_out) + 1 if not df_out.empty else 1, out_date, out_detail.strip(), format_won(out_amount), out_memo.strip(), p_url])
+                                sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                            finish_and_return("✅ 지출 내역 등록 및 날짜순 정렬 완료!", "dues_sub", "👀 전체 조회", reset_media_keys=out_add_key)
+                        except Exception as err:
+                            st.error(f"❌ 등록 실패: {format_api_error(err)}")
 
     elif l_sub == "📝 수정":
         e_type = st.radio("수정할 장부", ["입금 장부", "지출 장부"], horizontal=True)
@@ -2544,11 +2685,14 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                     e_a = st.number_input("입금액", value=parse_int_safe(t.get("입금액", 0)), step=1000)
                     e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
                     if st.form_submit_button("💾 저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
-                        with st.spinner("수정 및 정렬 중..."):
-                            r_idx = int(t["sheet_row"])
-                            chunked_update(ws_in, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_n.strip()), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m.strip())])
-                            sync_sheet_sorted_by_date(ws_in, min_cols=5)
-                        finish_and_return("✅ 입금 내역 수정 완료!", "dues_sub", "👀 전체 조회")
+                        try:
+                            with st.spinner("수정 및 정렬 중..."):
+                                r_idx = int(t["sheet_row"])
+                                chunked_update(ws_in, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_n.strip()), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m.strip())])
+                                sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                            finish_and_return("✅ 입금 내역 수정 완료!", "dues_sub", "👀 전체 조회")
+                        except Exception as err:
+                            st.error(f"❌ 수정 실패: {format_api_error(err)}")
         elif e_type == "지출 장부" and not df_out_sorted.empty:
             opts = ["선택"] + df_out_sorted.apply(lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('내용', ''))} · {format_won(r.get('지출액', 0))}", axis=1).tolist()
             idx = st.selectbox("수정 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
@@ -2562,16 +2706,19 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
                     e_a = st.number_input("지출액", value=parse_int_safe(t.get("지출액", 0)), step=1000)
                     e_m = st.text_input("비고", value=safe_str(t.get("비고", "")))
                     if st.form_submit_button("💾 저장 (날짜순 자동정렬)", type="primary", use_container_width=True):
-                        with st.spinner("수정 및 정렬 중..."):
-                            p_url = safe_str(t.get("영수증사진", ""))
-                            if staged_ed_out:
-                                up_p = upload_staged_media(staged_ed_out, f"회비지출_{e_c}")
-                                if up_p:
-                                    p_url = up_p
-                            r_idx = int(t["sheet_row"])
-                            chunked_update(ws_out, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_c.strip()), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m.strip()), gspread.Cell(r_idx, 6, p_url)])
-                            sync_sheet_sorted_by_date(ws_out, min_cols=6)
-                        finish_and_return("✅ 지출 내역 수정 완료!", "dues_sub", "👀 전체 조회", reset_media_keys=out_ed_key)
+                        try:
+                            with st.spinner("수정 및 정렬 중..."):
+                                p_url = safe_str(t.get("영수증사진", ""))
+                                if staged_ed_out:
+                                    up_p = upload_staged_media(staged_ed_out, f"회비지출_{e_c}")
+                                    if up_p:
+                                        p_url = up_p
+                                r_idx = int(t["sheet_row"])
+                                chunked_update(ws_out, [gspread.Cell(r_idx, 2, e_d), gspread.Cell(r_idx, 3, e_c.strip()), gspread.Cell(r_idx, 4, format_won(e_a)), gspread.Cell(r_idx, 5, e_m.strip()), gspread.Cell(r_idx, 6, p_url)])
+                                sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                            finish_and_return("✅ 지출 내역 수정 완료!", "dues_sub", "👀 전체 조회", reset_media_keys=out_ed_key)
+                        except Exception as err:
+                            st.error(f"❌ 수정 실패: {format_api_error(err)}")
 
     elif l_sub == "🚨 삭제":
         d_type = st.radio("삭제 장부", ["입금 장부", "지출 장부"], horizontal=True)
@@ -2579,15 +2726,21 @@ elif st.session_state["current_menu"] == "💰 교사 회비 사용내역" and i
             opts = ["선택"] + df_in_sorted.apply(lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('입금자명', ''))} · {format_won(r.get('입금액', 0))}", axis=1).tolist()
             idx = st.selectbox("삭제 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
             if st.button("🚨 삭제", type="primary", use_container_width=True) and idx > 0:
-                with st.spinner("삭제 및 재정렬 중..."):
-                    ws_in.delete_rows(int(df_in_sorted.iloc[idx - 1]["sheet_row"]))
-                    sync_sheet_sorted_by_date(ws_in, min_cols=5)
-                finish_and_return("✅ 입금 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
+                try:
+                    with st.spinner("삭제 및 재정렬 중..."):
+                        gs_retry(ws_in.delete_rows, int(df_in_sorted.iloc[idx - 1]["sheet_row"]))
+                        sync_sheet_sorted_by_date(ws_in, min_cols=5)
+                    finish_and_return("✅ 입금 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
+                except Exception as err:
+                    st.error(f"❌ 삭제 실패: {format_api_error(err)}")
         elif d_type == "지출 장부" and not df_out_sorted.empty:
             opts = ["선택"] + df_out_sorted.apply(lambda r: f"[{safe_str(r.get('날짜', ''))}] {safe_str(r.get('내용', ''))} · {format_won(r.get('지출액', 0))}", axis=1).tolist()
             idx = st.selectbox("삭제 내역 (날짜순)", range(len(opts)), format_func=lambda x: opts[x])
             if st.button("🚨 삭제", type="primary", use_container_width=True) and idx > 0:
-                with st.spinner("삭제 및 재정렬 중..."):
-                    ws_out.delete_rows(int(df_out_sorted.iloc[idx - 1]["sheet_row"]))
-                    sync_sheet_sorted_by_date(ws_out, min_cols=6)
-                finish_and_return("✅ 지출 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
+                try:
+                    with st.spinner("삭제 및 재정렬 중..."):
+                        gs_retry(ws_out.delete_rows, int(df_out_sorted.iloc[idx - 1]["sheet_row"]))
+                        sync_sheet_sorted_by_date(ws_out, min_cols=6)
+                    finish_and_return("✅ 지출 내역 삭제 완료!", "dues_sub", "👀 전체 조회")
+                except Exception as err:
+                    st.error(f"❌ 삭제 실패: {format_api_error(err)}")
