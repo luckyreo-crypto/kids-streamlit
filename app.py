@@ -181,6 +181,15 @@ def render_sub_radio(state_key: str, options: list) -> str:
     return chosen
 
 
+def safe_container(**kwargs):
+    """Streamlit 버전과 무관하게 key 인자를 안전하게 지원하는 컨테이너 래퍼"""
+    try:
+        return st.container(**kwargs)
+    except TypeError:
+        kwargs.pop("key", None)
+        return st.container(**kwargs)
+
+
 current_year = st.session_state["selected_year"]
 ACTIVE_SHEET_ID = YEAR_CONFIG[current_year]["sheet_id"]
 start_date = YEAR_CONFIG[current_year]["start_date"]
@@ -218,8 +227,10 @@ st.html(
 )
 
 # ==========================================
-# 글로벌 CSS: 불필요 영역 제거 + 메뉴바 구분 + 반응형 카드/사진/배지
+# 글로벌 CSS: 불필요 영역 제거 + 최신 Streamlit 반응형 Grid (폴드7 접힘/펼침 + PC)
 # ==========================================
+pc_cols_css = int(st.session_state.get("pc_grid_cols", 5))
+
 st.markdown(
     f"""
     <style>
@@ -253,13 +264,17 @@ st.markdown(
         display: none !important;
     }}
 
-    /* 숨김 마커의 빈 세로 간격 제거 */
+    /* 숨김 마커 요소가 차지하는 빈 세로/그리드 공간 완전 제거 */
     div[data-testid="stElementContainer"]:has(.top-nav-marker),
     div[data-testid="stElementContainer"]:has(.class-group-box),
-    div[data-testid="stElementContainer"]:has(.compact-member-card),
+    div[data-testid="stElementContainer"]:has(.mgrid-flag),
+    div[data-testid="stElementContainer"]:has(.agrid-flag),
+    div[data-testid="stElementContainer"]:has(.filter-grid-flag),
     div.element-container:has(.top-nav-marker),
     div.element-container:has(.class-group-box),
-    div.element-container:has(.compact-member-card) {{
+    div.element-container:has(.mgrid-flag),
+    div.element-container:has(.agrid-flag),
+    div.element-container:has(.filter-grid-flag) {{
         display: none !important;
         height: 0 !important;
         margin: 0 !important;
@@ -272,7 +287,7 @@ st.markdown(
     }}
     .block-container,
     div[data-testid="stAppViewBlockContainer"] {{
-        padding: 0.35rem 0.6rem 4.2rem 0.6rem !important;
+        padding: 0.35rem 0.6rem 5rem 0.6rem !important;
         max-width: 100% !important;
     }}
 
@@ -288,9 +303,9 @@ st.markdown(
         touch-action: manipulation !important;
     }}
     input[type="text"], input[type="password"], input[type="number"], textarea, div[data-baseweb="select"] {{
-        min-height: 40px !important;
+        min-height: 38px !important;
         border-radius: 9px !important;
-        font-size: 0.94rem !important;
+        font-size: 0.92rem !important;
     }}
     button {{
         min-height: 36px !important;
@@ -298,38 +313,47 @@ st.markdown(
         font-weight: 700 !important;
     }}
 
-    /* 2. 상단 구분형 메뉴바 */
+    /* 2. 상단 구분형 메뉴바 (stVerticalBlock + 구버전 stVerticalBlockBorderWrapper 동시 지원) */
+    div[data-testid="stVerticalBlock"][class*="st-key-top_nav_box"],
+    div[class*="st-key-top_nav_box"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker),
     div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) {{
         background: linear-gradient(180deg, #eff6ff 0%, #f8fbff 100%) !important;
         border: 1.5px solid #bfdbfe !important;
         border-radius: 14px !important;
         padding: 8px 9px !important;
-        margin-bottom: 10px !important;
+        margin-bottom: 8px !important;
         box-shadow: 0 2px 8px rgba(3, 102, 214, 0.06);
+        gap: 4px !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) div[data-testid="stHorizontalBlock"] {{
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) div[data-testid="stHorizontalBlock"],
+    div[class*="st-key-top_nav_box"] div[data-testid="stHorizontalBlock"] {{
         display: flex !important;
         flex-direction: row !important;
         flex-wrap: nowrap !important;
         gap: 5px !important;
         align-items: center !important;
-        margin-bottom: 5px !important;
+        margin-bottom: 2px !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) div[data-testid="stHorizontalBlock"] > div[data-testid="column"],
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) div[data-testid="stHorizontalBlock"] > div[data-testid="column"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"],
+    div[class*="st-key-top_nav_box"] div[data-testid="stHorizontalBlock"] > div[data-testid="column"],
+    div[class*="st-key-top_nav_box"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
         flex: 1 1 0 !important;
         min-width: 0 !important;
         width: auto !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) button {{
-        min-height: 35px !important;
-        height: 35px !important;
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button,
+    div[class*="st-key-top_nav_box"] button {{
+        min-height: 34px !important;
+        height: 34px !important;
         padding: 2px 4px !important;
         border-radius: 9px !important;
         line-height: 1.1 !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) button p {{
-        font-size: 0.87rem !important;
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button p,
+    div[class*="st-key-top_nav_box"] button p {{
+        font-size: 0.86rem !important;
         white-space: nowrap !important;
         letter-spacing: -0.3px !important;
         margin: 0 !important;
@@ -338,11 +362,11 @@ st.markdown(
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 6px;
+        margin-bottom: 4px;
         gap: 6px;
     }}
     .top-brand-title {{
-        font-size: 1.04rem;
+        font-size: 1.02rem;
         font-weight: 800;
         color: #0b4ea2;
         white-space: nowrap;
@@ -371,7 +395,7 @@ st.markdown(
         font-weight: 800;
         color: #475569;
         border-top: 1px dashed #cbd5e1;
-        margin: 5px 0 4px 0;
+        margin: 4px 0 2px 0;
         padding-top: 4px;
         display: flex;
         align-items: center;
@@ -386,11 +410,11 @@ st.markdown(
     .summary-strip {{
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 5px;
         background: #f8fafc;
         border: 1px solid #dce4ec;
         border-radius: 10px;
-        padding: 6px 8px;
+        padding: 6px 7px;
         margin-bottom: 8px;
         justify-content: space-between;
         align-items: center;
@@ -402,13 +426,13 @@ st.markdown(
         border: 1px solid #e2e8f0;
         border-radius: 8px;
         padding: 4px 6px;
-        font-size: 0.84rem;
+        font-size: 0.83rem;
         line-height: 1.25;
         white-space: nowrap;
     }}
     .summary-chip b {{
         color: #0366d6;
-        font-size: 0.95rem;
+        font-size: 0.94rem;
     }}
     .summary-chip.highlight b {{
         color: #d32f2f;
@@ -434,122 +458,205 @@ st.markdown(
         border-radius: 8px;
         color: #0366d6;
         font-weight: 800;
-        font-size: 1.02rem;
-        margin: 2px 0 6px 0;
+        font-size: 1rem;
+        margin: 0 0 4px 0;
         border-left: 4px solid #0366d6;
     }}
 
-    /* 4. 개별 인원 & 출석 카드 (PC 4~5열 최적화 + 모바일 자동 1열) */
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) {{
-        padding: 5px 6px !important;
+    /* 4. 반별 필터 바 압축 (모바일에서 세로 공간 낭비 방지) */
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .filter-grid-flag),
+    div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"] {{
+        display: grid !important;
+        grid-template-columns: 2fr 1.4fr 0.85fr 1fr !important;
+        gap: 8px !important;
+        align-items: end !important;
+    }}
+
+    /* 5. 반응형 명단 / 출석 CSS Grid (중첩 st.columns 완전 제거 -> 깨짐 원천 차단) */
+    div[data-testid="stVerticalBlock"][class*="st-key-mgrid_"],
+    div[class*="st-key-mgrid_"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mgrid-flag),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mgrid-flag),
+    div[data-testid="stVerticalBlock"][class*="st-key-agrid_"],
+    div[class*="st-key-agrid_"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .agrid-flag),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .agrid-flag) {{
+        display: grid !important;
+        grid-template-columns: repeat({pc_cols_css}, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+        align-items: stretch !important;
+        width: 100% !important;
+    }}
+
+    div[data-testid="stVerticalBlock"][class*="st-key-mgrid_"] > div,
+    div[class*="st-key-mgrid_"] > div[data-testid="stVerticalBlock"] > div,
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mgrid-flag) > div,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mgrid-flag) > div,
+    div[data-testid="stVerticalBlock"][class*="st-key-agrid_"] > div,
+    div[class*="st-key-agrid_"] > div[data-testid="stVerticalBlock"] > div,
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .agrid-flag) > div,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .agrid-flag) > div {{
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+    }}
+
+    /* 6. 개별 인원 카드 (순수 HTML Flex 본문 + 우측 고정 ✏️ 버튼) */
+    div[data-testid="stVerticalBlock"][class*="st-key-mcard_"],
+    div[class*="st-key-mcard_"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) {{
+        position: relative !important;
+        padding: 6px 8px !important;
         border-radius: 11px !important;
-        margin-bottom: 5px !important;
         border: 1px solid #dce4ec !important;
         background-color: #ffffff !important;
+        gap: 0 !important;
+        height: 100% !important;
+        min-height: 64px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.homeroom-card):not(:has(.class-group-box)) {{
-        background-color: #eff6ff !important;
-        border: 1.5px solid #93c5fd !important;
-    }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.assist-card):not(:has(.class-group-box)) {{
-        background-color: #ecfdf5 !important;
-        border: 1.5px solid #6ee7b7 !important;
-    }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)):hover {{
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body):hover,
+    div[data-testid="stVerticalBlock"][class*="st-key-mcard_"]:hover {{
         background-color: #f8fbff !important;
         border-color: #0366d6 !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) > div > div[data-testid="stVerticalBlock"] {{
-        gap: 0 !important;
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body.is-hr),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body.is-hr) {{
+        background-color: #eff6ff !important;
+        border: 1.5px solid #93c5fd !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] {{
-        display: flex !important;
-        flex-direction: row !important;
-        flex-wrap: nowrap !important;
-        align-items: center !important;
-        gap: 6px !important;
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body.is-sub),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body.is-sub) {{
+        background-color: #ecfdf5 !important;
+        border: 1.5px solid #6ee7b7 !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(1),
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(1) {{
-        flex: 0 0 auto !important;
-        min-width: 58px !important;
-        width: auto !important;
-    }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2),
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(2) {{
-        flex: 1 1 auto !important;
-        min-width: 0 !important;
-        width: auto !important;
-    }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(3),
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(3) {{
-        flex: 0 0 38px !important;
-        min-width: 38px !important;
-        width: 38px !important;
-    }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stButton"] {{
-        width: 36px !important;
-        display: flex !important;
-        justify-content: center !important;
-    }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) button {{
-        width: 36px !important;
-        min-width: 36px !important;
-        height: 36px !important;
-        min-height: 36px !important;
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) > div[data-testid="stElementContainer"]:has(.mcard-body),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) > div.element-container:has(.mcard-body) {{
+        width: 100% !important;
+        margin: 0 !important;
         padding: 0 !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) div[data-testid="stMarkdownContainer"] p {{
+        margin: 0 !important;
+    }}
+
+    /* 우측 중앙 고정 ✏️ 버튼 (어떤 화면 폭에서도 절대 찌그러지거나 사라지지 않음) */
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) > div[data-testid="stElementContainer"]:has(button),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) > div.element-container:has(button) {{
+        position: absolute !important;
+        top: 50% !important;
+        right: 6px !important;
+        transform: translateY(-50%) !important;
+        width: 32px !important;
+        min-width: 32px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        z-index: 5 !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) div[data-testid="stButton"],
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) div[data-testid="stButton"] {{
+        width: 32px !important;
+        margin: 0 !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) button,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) button {{
+        width: 32px !important;
+        min-width: 32px !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        padding: 0 !important;
+        border-radius: 8px !important;
+        border: 1px solid #cbd5e1 !important;
+        background-color: rgba(255, 255, 255, 0.92) !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
         overflow: visible !important;
-        border-radius: 9px !important;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) button p {{
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) button p,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) button p {{
         margin: 0 !important;
         padding: 0 !important;
-        font-size: 1.05rem !important;
+        font-size: 0.95rem !important;
         line-height: 1 !important;
         white-space: nowrap !important;
     }}
 
-    /* 사각 프로필 사진 + 배지 */
-    .member-photo-col {{
+    /* 카드 내부 순수 HTML Flex 레이아웃 */
+    .mcard-body {{
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding-right: 36px;
+        min-height: 52px;
+        box-sizing: border-box;
+    }}
+    .mcard-av-col {{
+        flex: 0 0 auto;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 3px;
     }}
-    .simple-avatar {{
-        width: 54px !important;
-        height: 54px !important;
-        min-width: 54px !important;
-        min-height: 54px !important;
+    .mcard-av {{
+        width: 52px !important;
+        height: 52px !important;
+        min-width: 52px !important;
+        min-height: 52px !important;
         border-radius: 9px !important;
         object-fit: cover !important;
         object-position: center 20% !important;
         display: block;
-        flex-shrink: 0;
         border: 1px solid #e2e8f0;
         background-color: #f8fafc;
     }}
-    .simple-avatar-icon {{
-        width: 54px !important;
-        height: 54px !important;
-        min-width: 54px !important;
-        min-height: 54px !important;
+    .mcard-av-icon {{
+        width: 52px !important;
+        height: 52px !important;
+        min-width: 52px !important;
+        min-height: 52px !important;
         border-radius: 9px !important;
         background-color: #eef6ff;
         border: 1px solid #dbeafe;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 26px;
-        flex-shrink: 0;
+        font-size: 24px;
+    }}
+    .mcard-info {{
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 3px;
+    }}
+    .mcard-name {{
+        font-size: 0.98rem;
+        line-height: 1.2;
+        color: #111827;
+        word-break: keep-all;
+        overflow-wrap: break-word;
+    }}
+    .mcard-badges {{
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+        align-items: center;
     }}
     .photo-under-badge {{
         display: inline-block;
-        font-size: 0.7rem;
+        font-size: 0.68rem;
         font-weight: 800;
         color: #b91c1c;
         background-color: #fee2e2;
@@ -560,22 +667,9 @@ st.markdown(
         line-height: 1.2;
         white-space: nowrap !important;
         word-break: keep-all !important;
-        width: max-content;
-        min-width: 54px;
-        box-sizing: border-box;
-    }}
-    .member-name-line {{
-        display: flex;
-        align-items: center;
-        min-height: 54px;
-        font-size: 0.98rem;
-        line-height: 1.25;
-        gap: 4px;
-        flex-wrap: wrap;
-        padding-left: 1px;
     }}
     .badge-hr {{
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         font-weight: 800;
         background: #0366d6;
         color: #ffffff;
@@ -584,7 +678,7 @@ st.markdown(
         white-space: nowrap;
     }}
     .badge-sub {{
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         font-weight: 800;
         background: #059669;
         color: #ffffff;
@@ -593,7 +687,7 @@ st.markdown(
         white-space: nowrap;
     }}
     .badge-pos {{
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         font-weight: 800;
         background: #fef3c7;
         color: #b45309;
@@ -603,7 +697,7 @@ st.markdown(
         white-space: nowrap;
     }}
     .badge-cls {{
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         font-weight: 800;
         background: #dbeafe;
         color: #1d4ed8;
@@ -613,7 +707,7 @@ st.markdown(
         white-space: nowrap;
     }}
     .badge-cls-sub {{
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         font-weight: 800;
         background: #d1fae5;
         color: #047857;
@@ -623,20 +717,56 @@ st.markdown(
         white-space: nowrap;
     }}
 
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card):not(:has(.class-group-box)) div[data-testid="stToggle"] {{
+    /* 7. 출석 카드 (중첩 columns 없이 가로 Flex 고정) */
+    div[data-testid="stVerticalBlock"][class*="st-key-acard_"],
+    div[class*="st-key-acard_"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .acard-av-wrap) {{
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 8px !important;
+        padding: 6px 8px !important;
+        border-radius: 11px !important;
+        border: 1px solid #dce4ec !important;
+        background-color: #ffffff !important;
+        height: 100% !important;
+        min-height: 60px !important;
+        box-sizing: border-box !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) > div:first-child,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .acard-av-wrap) > div:first-child {{
+        flex: 0 0 auto !important;
+        width: auto !important;
+        margin: 0 !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) > div:last-child,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .acard-av-wrap) > div:last-child {{
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        width: auto !important;
+        margin: 0 !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] {{
         padding: 0 !important;
         margin: 0 !important;
-        min-height: 54px !important;
-        display: flex;
-        align-items: center;
     }}
-    div[data-testid="stVerticalBlockBorderWrapper"]:has(.attendance-card):not(:has(.class-group-box)) div[data-testid="stToggle"] label p {{
-        font-size: 0.96rem !important;
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] label p {{
+        font-size: 0.94rem !important;
         font-weight: 800 !important;
-        color: #111 !important;
+        color: #111827 !important;
+        line-height: 1.2 !important;
+        word-break: keep-all !important;
+    }}
+    .acard-av-wrap {{
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
     }}
 
-    /* 5. 행사 사진 균일 격자 & 동영상 */
+    /* 8. 행사 사진 균일 격자 & 동영상 & 플로팅 버튼 */
     .event-photo-grid {{
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -695,64 +825,147 @@ st.markdown(
     }}
     .fab-button {{
         position: fixed;
-        bottom: 14px;
-        right: 12px;
+        bottom: 66px;
+        right: 14px;
         width: 40px;
         height: 40px;
         display: flex;
         align-items: center;
         justify-content: center;
-        background-color: rgba(3, 102, 214, 0.86);
+        background-color: rgba(3, 102, 214, 0.88);
         color: #ffffff !important;
         border-radius: 50%;
         text-decoration: none;
         font-weight: 800;
         font-size: 1.05rem;
-        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
         z-index: 999999;
     }}
 
-    /* 6. 모바일 전용 반응형 미세 조정 (<= 768px) */
-    @media (max-width: 768px) {{
+    /* 9. 반응형 구간별 최적 열 수 (노트북 4열 / 폴드7 펼침 3열 / 폴드7 접힘·폰 2열) */
+    @media (max-width: 1279px) {{
+        div[data-testid="stVerticalBlock"][class*="st-key-mgrid_"],
+        div[class*="st-key-mgrid_"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mgrid-flag),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mgrid-flag),
+        div[data-testid="stVerticalBlock"][class*="st-key-agrid_"],
+        div[class*="st-key-agrid_"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .agrid-flag),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .agrid-flag) {{
+            grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        }}
+    }}
+
+    /* 갤럭시 폴드7 펼친 화면 / 태블릿 (600px ~ 959px): 3열 고정 -> 네모칸/✏️ 버튼 절대 깨지지 않음 */
+    @media (max-width: 959px) {{
+        div[data-testid="stVerticalBlock"][class*="st-key-mgrid_"],
+        div[class*="st-key-mgrid_"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mgrid-flag),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mgrid-flag),
+        div[data-testid="stVerticalBlock"][class*="st-key-agrid_"],
+        div[class*="st-key-agrid_"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .agrid-flag),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .agrid-flag) {{
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 7px !important;
+        }}
+        /* 모바일/폴드에서는 PC 열 수 선택기 자동 숨김 & 필터바 2열 압축 */
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .filter-grid-flag),
+        div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"] {{
+            grid-template-columns: 1.3fr 1fr !important;
+            gap: 6px !important;
+        }}
+        div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"] > div[data-testid="stElementContainer"]:nth-of-type(4),
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .filter-grid-flag) > div[data-testid="stElementContainer"]:nth-of-type(4) {{
+            display: none !important;
+        }}
+    }}
+
+    /* 갤럭시 폴드7 접은 화면 / 일반 스마트폰 (<= 599px): 2열 촘촘 배치 -> 빈 공간 최소화 */
+    @media (max-width: 599px) {{
         html {{
-            font-size: {max(13.0, font_px - 0.8):.1f}px !important;
+            font-size: {max(13.0, font_px - 1.0):.1f}px !important;
         }}
         .block-container,
         div[data-testid="stAppViewBlockContainer"] {{
-            padding: 0.3rem 0.4rem 4.2rem 0.4rem !important;
+            padding: 0.25rem 0.35rem 5rem 0.35rem !important;
         }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) {{
-            padding: 6px 6px !important;
+        div[data-testid="stVerticalBlock"][class*="st-key-top_nav_box"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) {{
+            padding: 6px 5px !important;
         }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) button {{
-            min-height: 34px !important;
-            height: 34px !important;
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button,
+        div[class*="st-key-top_nav_box"] button {{
+            min-height: 33px !important;
+            height: 33px !important;
             padding: 1px 2px !important;
         }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.top-nav-marker) button p {{
-            font-size: 0.82rem !important;
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button p,
+        div[class*="st-key-top_nav_box"] button p {{
+            font-size: 0.8rem !important;
             letter-spacing: -0.5px !important;
         }}
-        .simple-avatar,
-        .simple-avatar-icon {{
-            width: 62px !important;
-            height: 62px !important;
-            min-width: 62px !important;
-            min-height: 62px !important;
+        div[data-testid="stVerticalBlock"][class*="st-key-mgrid_"],
+        div[class*="st-key-mgrid_"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mgrid-flag),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mgrid-flag),
+        div[data-testid="stVerticalBlock"][class*="st-key-agrid_"],
+        div[class*="st-key-agrid_"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .agrid-flag),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .agrid-flag) {{
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 5px !important;
         }}
-        .member-name-line {{
-            min-height: 62px;
-            font-size: 1.04rem;
+        div[data-testid="stVerticalBlock"][class*="st-key-mcard_"],
+        div[class*="st-key-mcard_"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) {{
+            padding: 5px 5px !important;
+            min-height: 54px !important;
         }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(1),
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:nth-child(1) {{
-            min-width: 66px !important;
+        .mcard-body {{
+            gap: 5px;
+            padding-right: 29px;
+            min-height: 42px;
         }}
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.compact-member-card):not(:has(.class-group-box)) button {{
+        .mcard-av,
+        .mcard-av-icon {{
             width: 42px !important;
-            min-width: 42px !important;
             height: 42px !important;
+            min-width: 42px !important;
             min-height: 42px !important;
+            font-size: 20px !important;
+        }}
+        .mcard-name {{
+            font-size: 0.9rem;
+        }}
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) > div[data-testid="stElementContainer"]:has(button),
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) > div.element-container:has(button) {{
+            right: 4px !important;
+            width: 27px !important;
+            min-width: 27px !important;
+        }}
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) div[data-testid="stButton"],
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) div[data-testid="stButton"] {{
+            width: 27px !important;
+        }}
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) button,
+        div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .mcard-body) button {{
+            width: 27px !important;
+            min-width: 27px !important;
+            height: 27px !important;
+            min-height: 27px !important;
+        }}
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .mcard-body) button p {{
+            font-size: 0.82rem !important;
+        }}
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) {{
+            gap: 5px !important;
+            padding: 5px 5px !important;
+            min-height: 52px !important;
+        }}
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] label p {{
+            font-size: 0.86rem !important;
         }}
         .event-photo-grid {{
             grid-template-columns: repeat(2, 1fr);
@@ -766,10 +979,9 @@ st.markdown(
 
     .top-nav-marker,
     .class-group-box,
-    .compact-member-card,
-    .attendance-card,
-    .homeroom-card,
-    .assist-card {{
+    .mgrid-flag,
+    .agrid-flag,
+    .filter-grid-flag {{
         display: none;
     }}
     </style>
@@ -1862,7 +2074,7 @@ allowed_menus = COMMON_MENUS + (FINANCE_MENU_LIST if is_admin_user else [])
 if st.session_state["current_menu"] not in allowed_menus:
     st.session_state["current_menu"] = "🏫 반"
 
-with st.container(border=True):
+with safe_container(border=True, key="top_nav_box"):
     st.markdown('<div class="top-nav-marker"></div>', unsafe_allow_html=True)
     role_badge_txt = "관리자 모드" if is_admin_user else "일반 사용자"
     role_cls = "role-admin" if is_admin_user else "role-user"
@@ -2314,16 +2526,19 @@ if st.session_state["current_menu"] == "🏫 반":
     existing_classes_sorted = sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
     class_display_map = {c: get_class_display_title(c, df, class_col) for c in existing_classes_sorted}
 
-    fc1, fc2, fc3, fc4 = st.columns([2.0, 1.5, 0.9, 1.1], gap="small")
-    search_query = fc1.text_input("🔍 이름/비고 검색", placeholder="이름, 직책, 담당반, 학교, 비고 검색")
-    sel_class_view = fc2.selectbox(
-        "반 선택",
-        ["전체반"] + existing_classes_sorted,
-        format_func=lambda x: "전체반" if x == "전체반" else class_display_map.get(x, x),
-    )
-    pc_cols = fc3.selectbox("PC 열 수", [4, 5], index=0 if st.session_state["pc_grid_cols"] == 4 else 1)
-    st.session_state["pc_grid_cols"] = pc_cols
-    show_inactive_class = fc4.toggle("비활성 인원 표시", value=False)
+    with safe_container(key="roster_filter_bar"):
+        st.markdown('<span class="filter-grid-flag"></span>', unsafe_allow_html=True)
+        search_query = st.text_input("🔍 이름/비고 검색", placeholder="이름, 직책, 담당반, 학교 검색")
+        sel_class_view = st.selectbox(
+            "반 선택",
+            ["전체반"] + existing_classes_sorted,
+            format_func=lambda x: "전체반" if x == "전체반" else class_display_map.get(x, x),
+        )
+        pc_cols = st.selectbox("PC 열 수", [4, 5], index=0 if st.session_state["pc_grid_cols"] == 4 else 1)
+        if pc_cols != st.session_state["pc_grid_cols"]:
+            st.session_state["pc_grid_cols"] = pc_cols
+            st.rerun()
+        show_inactive_class = st.toggle("비활성 인원 표시", value=False)
 
     with st.expander("🛠️ 반편성 / 담임·보조·직책 일괄 지정"):
         tab_hr, tab_assign, tab_rename = st.tabs(["🧑‍🏫 담임·보조·직책 일괄 지정", "👥 인원 반편성 이동", "✏️ 반 이름 일괄 수정"])
@@ -2486,88 +2701,92 @@ if st.session_state["current_menu"] == "🏫 반":
                 unsafe_allow_html=True,
             )
 
-            # 반 상단 담임 / 보조선생님 미니 프로필 카드
+            # 반 상단 담임 / 보조선생님 카드 (동일한 반응형 Grid 사용 -> 폴드 펼침에서도 1칸 깔끔 유지)
             if ext_teachers:
-                hr_cols = st.columns(min(pc_cols, max(1, len(ext_teachers))), gap="small")
-                for hi, td in enumerate(ext_teachers):
-                    pu = normalize_media_url(td.get("사진", ""))
-                    is_sub = td.get("assigned_role") == "보조"
-                    t_icon = "✝️" if td.get("role") == "pastor" else "🧑‍🏫"
-                    pos_b = f"<span class='badge-pos'>{esc(td['staff_pos'])}</span>" if safe_str(td.get("staff_pos", "")) else ""
-                    role_b = "<span class='badge-sub'>보조</span>" if is_sub else "<span class='badge-hr'>담임</span>"
-                    card_cls = "assist-card" if is_sub else "homeroom-card"
+                with safe_container(key=f"mgrid_hr_{current_year}_{cls_idx}"):
+                    st.markdown('<span class="mgrid-flag"></span>', unsafe_allow_html=True)
+                    for td in ext_teachers:
+                        pu = normalize_media_url(td.get("사진", ""))
+                        is_sub = td.get("assigned_role") == "보조"
+                        t_icon = "✝️" if td.get("role") == "pastor" else "🧑‍🏫"
+                        pos_b = (
+                            f"<span class='badge-pos'>{esc(td['staff_pos'])}</span>"
+                            if safe_str(td.get("staff_pos", ""))
+                            else ""
+                        )
+                        role_b = "<span class='badge-sub'>보조</span>" if is_sub else "<span class='badge-hr'>담임</span>"
+                        v_cls = "is-sub" if is_sub else "is-hr"
+                        av_h = (
+                            f'<img src="{pu}" loading="lazy" class="mcard-av">'
+                            if pu.startswith("http")
+                            else f'<div class="mcard-av-icon">{t_icon}</div>'
+                        )
+                        with safe_container(border=True, key=f"mcard_hr_{current_year}_{cls_idx}_{td['sheet_row']}"):
+                            st.markdown(
+                                f"<div class='mcard-body {v_cls}'>"
+                                f"<div class='mcard-av-col'>{av_h}</div>"
+                                f"<div class='mcard-info'>"
+                                f"<div class='mcard-name'><b>{esc(td['이름'])}</b></div>"
+                                f"<div class='mcard-badges'>{role_b}{pos_b}</div>"
+                                f"</div></div>",
+                                unsafe_allow_html=True,
+                            )
+                            if st.button("✏️", key=f"bhr_{current_year}_{cls_idx}_{td['sheet_row']}", help="정보 수정"):
+                                edit_student_dialog(td)
 
-                    with hr_cols[hi % len(hr_cols)]:
-                        with st.container(border=True):
-                            st.markdown(f'<div class="compact-member-card {card_cls}"></div>', unsafe_allow_html=True)
-                            hc1, hc2, hc3 = st.columns([1.2, 3.3, 0.9], gap="small")
-                            with hc1:
-                                if pu.startswith("http"):
-                                    av = f'<img src="{pu}" loading="lazy" class="simple-avatar">'
-                                else:
-                                    av = f'<div class="simple-avatar-icon">{t_icon}</div>'
-                                st.markdown(f"<div class='member-photo-col'>{av}</div>", unsafe_allow_html=True)
-                            with hc2:
-                                st.markdown(
-                                    f"<div class='member-name-line'><b>{esc(td['이름'])}</b>{role_b}{pos_b}</div>",
-                                    unsafe_allow_html=True,
-                                )
-                            with hc3:
-                                if st.button("✏️", key=f"bhr_{current_year}_{cls_idx}_{td['sheet_row']}", help="정보 수정"):
-                                    edit_student_dialog(td)
+            # 반응형 인원 카드 그리드 (폴드7 접힘 2열 / 펼침 3열 / 노트북 4열 / PC 4~5열)
+            with safe_container(key=f"mgrid_mb_{current_year}_{cls_idx}"):
+                st.markdown('<span class="mgrid-flag"></span>', unsafe_allow_html=True)
+                for _, r in group.iterrows():
+                    inact = r["is_inactive"]
+                    if inact:
+                        icon = "🚫"
+                    elif r["role"] == "pastor":
+                        icon = "✝️"
+                    elif r["role"] == "teacher":
+                        icon = "🧑‍🏫"
+                    elif r["is_new_friend"]:
+                        icon = "🌱"
+                    else:
+                        icon = "👤"
 
-            # PC 4~5열 / 모바일 자동 1열 인원 카드
-            members = list(group.iterrows())
-            for i in range(0, len(members), pc_cols):
-                cols = st.columns(pc_cols, gap="small")
-                for j in range(pc_cols):
-                    if i + j < len(members):
-                        _, r = members[i + j]
-                        inact = r["is_inactive"]
-                        if inact:
-                            icon = "🚫"
-                        elif r["role"] == "pastor":
-                            icon = "✝️"
-                        elif r["role"] == "teacher":
-                            icon = "🧑‍🏫"
-                        elif r["is_new_friend"]:
-                            icon = "🌱"
-                        else:
-                            icon = "👤"
+                    pu = normalize_media_url(r.get("사진", ""))
+                    av_m = (
+                        f'<img src="{pu}" loading="lazy" class="mcard-av">'
+                        if pu.startswith("http")
+                        else f'<div class="mcard-av-icon">{icon}</div>'
+                    )
+                    nm_html = (
+                        f"<del style='color:#888; font-weight:700;'>{esc(r['이름'])}</del>"
+                        if inact
+                        else f"<b>{esc(r['이름'])}</b>"
+                    )
 
-                        pu = normalize_media_url(r.get("사진", ""))
-                        if inact:
-                            nm_html = f"<del style='color:#888; font-weight:700;'>{esc(r['이름'])}</del>"
-                        else:
-                            nm_html = f"<b>{esc(r['이름'])}</b>"
+                    badges = ""
+                    if not inact:
+                        if safe_str(r.get("staff_pos", "")):
+                            badges += f"<span class='badge-pos'>{esc(r['staff_pos'])}</span>"
+                        if is_staff_grp and safe_str(r.get("assigned_class", "")):
+                            ar = r["assigned_role"] or "담임"
+                            b_cls = "badge-cls-sub" if ar == "보조" else "badge-cls"
+                            badges += f"<span class='{b_cls}'>{esc(r['assigned_class'])} {esc(ar)}</span>"
+                        elif not is_staff_grp and r["role_label"] != "학생":
+                            badges += f"<span class='badge-cls'>{esc(r['role_label'])}</span>"
+                    under_html = f"<div class='photo-under-badge'>{esc(r['inactive_text'])}</div>" if inact else ""
+                    badges_wrap = f"<div class='mcard-badges'>{badges}</div>" if badges else ""
 
-                        badges = ""
-                        if not inact:
-                            if safe_str(r.get("staff_pos", "")):
-                                badges += f"<span class='badge-pos'>{esc(r['staff_pos'])}</span>"
-                            if is_staff_grp and safe_str(r.get("assigned_class", "")):
-                                ar = r["assigned_role"] or "담임"
-                                b_cls = "badge-cls-sub" if ar == "보조" else "badge-cls"
-                                badges += f"<span class='{b_cls}'>{esc(r['assigned_class'])} {esc(ar)}</span>"
-                            elif not is_staff_grp and r["role_label"] != "학생":
-                                badges += f"<span class='badge-cls'>{esc(r['role_label'])}</span>"
-                        under_html = f"<div class='photo-under-badge'>{esc(r['inactive_text'])}</div>" if inact else ""
-
-                        with cols[j]:
-                            with st.container(border=True):
-                                st.markdown('<div class="compact-member-card"></div>', unsafe_allow_html=True)
-                                c_p, c_n, c_a = st.columns([1.2, 3.3, 0.9], gap="small")
-                                with c_p:
-                                    if pu.startswith("http"):
-                                        av = f'<img src="{pu}" loading="lazy" class="simple-avatar">'
-                                    else:
-                                        av = f'<div class="simple-avatar-icon">{icon}</div>'
-                                    st.markdown(f"<div class='member-photo-col'>{av}{under_html}</div>", unsafe_allow_html=True)
-                                with c_n:
-                                    st.markdown(f"<div class='member-name-line'>{nm_html}{badges}</div>", unsafe_allow_html=True)
-                                with c_a:
-                                    if st.button("✏️", key=f"bd_{current_year}_{r['sheet_row']}", help="상세 및 수정"):
-                                        edit_student_dialog(r.to_dict())
+                    with safe_container(border=True, key=f"mcard_mb_{current_year}_{r['sheet_row']}"):
+                        st.markdown(
+                            f"<div class='mcard-body'>"
+                            f"<div class='mcard-av-col'>{av_m}{under_html}</div>"
+                            f"<div class='mcard-info'>"
+                            f"<div class='mcard-name'>{nm_html}</div>"
+                            f"{badges_wrap}"
+                            f"</div></div>",
+                            unsafe_allow_html=True,
+                        )
+                        if st.button("✏️", key=f"bd_{current_year}_{r['sheet_row']}", help="상세 및 수정"):
+                            edit_student_dialog(r.to_dict())
 
             if not is_staff_grp:
                 with st.expander(f"➕ '{cls_title}' 새친구 빠른 추가"):
@@ -2664,12 +2883,11 @@ elif st.session_state["current_menu"] == "✅ 출석":
         custom_note = e3.text_input("📝 비고", value=saved_note)
         is_skip = st.toggle("⚠️ 예배 휴강(전체 결석 처리)")
 
-    pc_att_cols = int(st.session_state.get("pc_grid_cols", 5))
     with st.form(f"att_form_{current_year}"):
         new_att = {}
         if not is_skip:
             grouped = att_df.groupby(class_col)
-            for grp_nm in sorted(grouped.groups.keys(), key=class_sort_key):
+            for grp_idx, grp_nm in enumerate(sorted(grouped.groups.keys(), key=class_sort_key)):
                 g_str = str(grp_nm)
                 is_sg = is_staff_group_name(g_str)
                 st.markdown(f"<div class='class-header'>🏷️ {esc(att_map.get(g_str, g_str))}</div>", unsafe_allow_html=True)
@@ -2681,50 +2899,43 @@ elif st.session_state["current_menu"] == "✅ 출석":
                 else:
                     gdf = gdf.sort_values(by=["이름"])
 
-                slist = list(gdf.iterrows())
-                for i in range(0, len(slist), pc_att_cols):
-                    cols = st.columns(pc_att_cols, gap="small")
-                    for j in range(pc_att_cols):
-                        if i + j < len(slist):
-                            _, row = slist[i + j]
-                            inact_f = row["is_inactive"]
-                            if inact_f:
-                                icon = "🚫"
-                            elif row["role"] == "pastor":
-                                icon = "✝️"
-                            elif row["role"] == "teacher":
-                                icon = "🧑‍🏫"
-                            elif row["is_new_friend"]:
-                                icon = "🌱"
-                            else:
-                                icon = "👤"
+                with safe_container(key=f"agrid_{current_year}_{grp_idx}"):
+                    st.markdown('<span class="agrid-flag"></span>', unsafe_allow_html=True)
+                    for _, row in gdf.iterrows():
+                        inact_f = row["is_inactive"]
+                        if inact_f:
+                            icon = "🚫"
+                        elif row["role"] == "pastor":
+                            icon = "✝️"
+                        elif row["role"] == "teacher":
+                            icon = "🧑‍🏫"
+                        elif row["is_new_friend"]:
+                            icon = "🌱"
+                        else:
+                            icon = "👤"
 
-                            pu = normalize_media_url(row.get("사진", ""))
-                            under = f"<div class='photo-under-badge'>{esc(row['inactive_text'])}</div>" if inact_f else ""
-                            tags = []
-                            if safe_str(row.get("staff_pos", "")):
-                                tags.append(safe_str(row["staff_pos"]))
-                            if is_sg and safe_str(row.get("assigned_class", "")):
-                                tags.append(f"{row['assigned_class']}{row['assigned_role']}")
-                            tgl_lbl = f"{row['이름']} ({'·'.join(tags)})" if tags else safe_str(row["이름"])
+                        pu = normalize_media_url(row.get("사진", ""))
+                        av_a = (
+                            f'<img src="{pu}" loading="lazy" class="mcard-av">'
+                            if pu.startswith("http")
+                            else f'<div class="mcard-av-icon">{icon}</div>'
+                        )
+                        under = f"<div class='photo-under-badge'>{esc(row['inactive_text'])}</div>" if inact_f else ""
+                        tags = []
+                        if safe_str(row.get("staff_pos", "")):
+                            tags.append(safe_str(row["staff_pos"]))
+                        if is_sg and safe_str(row.get("assigned_class", "")):
+                            tags.append(f"{row['assigned_class']}{row['assigned_role']}")
+                        tgl_lbl = f"{row['이름']} ({'·'.join(tags)})" if tags else safe_str(row["이름"])
 
-                            with cols[j]:
-                                with st.container(border=True):
-                                    st.markdown('<div class="compact-member-card attendance-card"></div>', unsafe_allow_html=True)
-                                    ci, ct = st.columns([1.2, 4.0], gap="small")
-                                    with ci:
-                                        if pu.startswith("http"):
-                                            av = f'<img src="{pu}" loading="lazy" class="simple-avatar">'
-                                        else:
-                                            av = f'<div class="simple-avatar-icon">{icon}</div>'
-                                        st.markdown(f"<div class='member-photo-col'>{av}{under}</div>", unsafe_allow_html=True)
-                                    with ct:
-                                        is_on = str(row.get(sel_w, "")).strip() == "1"
-                                        new_att[str(row["sheet_row"])] = st.toggle(
-                                            tgl_lbl,
-                                            value=is_on,
-                                            key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}",
-                                        )
+                        with safe_container(border=True, key=f"acard_{current_year}_{row['sheet_row']}"):
+                            st.markdown(f"<div class='acard-av-wrap'>{av_a}{under}</div>", unsafe_allow_html=True)
+                            is_on = str(row.get(sel_w, "")).strip() == "1"
+                            new_att[str(row["sheet_row"])] = st.toggle(
+                                tgl_lbl,
+                                value=is_on,
+                                key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}",
+                            )
 
         if st.form_submit_button("💾 출석 저장 및 통계 반영", type="primary", use_container_width=True):
             try:
