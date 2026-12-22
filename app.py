@@ -270,6 +270,8 @@ st.markdown(
     div[data-testid="stElementContainer"]:has(.mgrid-flag),
     div[data-testid="stElementContainer"]:has(.agrid-flag),
     div[data-testid="stElementContainer"]:has(.filter-grid-flag),
+    div[data-testid="stElementContainer"]:has(.att-qgrid-flag),
+    div.element-container:has(.att-qgrid-flag),
     div.element-container:has(.top-nav-marker),
     div.element-container:has(.class-group-box),
     div.element-container:has(.mgrid-flag),
@@ -461,11 +463,102 @@ st.markdown(
         font-size: 1rem;
         margin: 0 0 4px 0;
         border-left: 4px solid #0366d6;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+    }}
+    .att-cls-pill {{
+        font-size: 0.78rem;
+        font-weight: 800;
+        padding: 2px 9px;
+        border-radius: 999px;
+        white-space: nowrap;
+    }}
+    .att-cls-done {{
+        background: #dcfce7;
+        color: #166534;
+        border: 1px solid #86efac;
+    }}
+    .att-cls-todo {{
+        background: #f1f5f9;
+        color: #64748b;
+        border: 1px solid #cbd5e1;
+    }}
+
+    /* 반별 명단 헤더 우측 '✅ 출석' 바로가기 버튼 (폴드7/모바일에서도 1줄 고정) */
+    div[data-testid="stVerticalBlock"][class*="st-key-cls_hdr_row_"],
+    div[class*="st-key-cls_hdr_row_"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .class-hdr-with-btn) {{
+        position: relative !important;
+        gap: 0 !important;
+        margin: 0 0 4px 0 !important;
+    }}
+    .class-hdr-with-btn {{
+        padding-right: 78px !important;
+        margin-bottom: 0 !important;
+        min-height: 38px;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .class-hdr-with-btn) > div[data-testid="stElementContainer"]:has(button),
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .class-hdr-with-btn) > div.element-container:has(button) {{
+        position: absolute !important;
+        top: 50% !important;
+        right: 6px !important;
+        transform: translateY(-50%) !important;
+        width: 68px !important;
+        min-width: 68px !important;
+        margin: 0 !important;
+        z-index: 4 !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .class-hdr-with-btn) button,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .class-hdr-with-btn) button {{
+        height: 28px !important;
+        min-height: 28px !important;
+        width: 68px !important;
+        min-width: 68px !important;
+        padding: 0 4px !important;
+        border-radius: 7px !important;
+        background: #ffffff !important;
+        border: 1px solid #93c5fd !important;
+        color: #0366d6 !important;
+    }}
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .class-hdr-with-btn) button p,
+    div[data-testid="stVerticalBlock"]:has(> div.element-container > div[data-testid="stMarkdown"] .class-hdr-with-btn) button p {{
+        font-size: 0.78rem !important;
+        margin: 0 !important;
+        white-space: nowrap !important;
+    }}
+
+    /* 반별 빠른 출석 선택/현황판 그리드 */
+    div[data-testid="stVerticalBlock"][class*="st-key-att_quick_grid"],
+    div[class*="st-key-att_quick_grid"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .att-qgrid-flag) {{
+        display: grid !important;
+        grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)) !important;
+        gap: 5px !important;
+        width: 100% !important;
+    }}
+    div[class*="st-key-att_quick_grid"] button,
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .att-qgrid-flag) button {{
+        min-height: 34px !important;
+        height: 34px !important;
+        padding: 2px 6px !important;
+        border-radius: 9px !important;
+    }}
+    div[class*="st-key-att_quick_grid"] button p,
+    div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .att-qgrid-flag) button p {{
+        font-size: 0.82rem !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        margin: 0 !important;
     }}
 
     /* 4. 반별 필터 바 압축 (모바일에서 세로 공간 낭비 방지) */
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .filter-grid-flag),
-    div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"] {{
+    div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"],
+    div[class*="st-key-roster_filter_bar"] > div[data-testid="stVerticalBlock"] {{
         display: grid !important;
         grid-template-columns: 2fr 1.4fr 0.85fr 1fr !important;
         gap: 8px !important;
@@ -871,12 +964,12 @@ st.markdown(
         }}
         /* 모바일/폴드에서는 PC 열 수 선택기 자동 숨김 & 필터바 2열 압축 */
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .filter-grid-flag),
-        div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"] {{
+        div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"],
+        div[class*="st-key-roster_filter_bar"] > div[data-testid="stVerticalBlock"] {{
             grid-template-columns: 1.3fr 1fr !important;
             gap: 6px !important;
         }}
-        div[data-testid="stVerticalBlock"][class*="st-key-roster_filter_bar"] > div[data-testid="stElementContainer"]:nth-of-type(4),
-        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .filter-grid-flag) > div[data-testid="stElementContainer"]:nth-of-type(4) {{
+        div[class*="st-key-pc_cols_wrap"] {{
             display: none !important;
         }}
     }}
@@ -967,6 +1060,17 @@ st.markdown(
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .acard-av-wrap) div[data-testid="stToggle"] label p {{
             font-size: 0.86rem !important;
         }}
+        div[data-testid="stVerticalBlock"][class*="st-key-att_quick_grid"],
+        div[class*="st-key-att_quick_grid"] > div[data-testid="stVerticalBlock"],
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .att-qgrid-flag) {{
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 4px !important;
+        }}
+        div[class*="st-key-att_quick_grid"] button p,
+        div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .att-qgrid-flag) button p {{
+            font-size: 0.76rem !important;
+            letter-spacing: -0.4px !important;
+        }}
         .event-photo-grid {{
             grid-template-columns: repeat(2, 1fr);
             gap: 6px;
@@ -981,7 +1085,8 @@ st.markdown(
     .class-group-box,
     .mgrid-flag,
     .agrid-flag,
-    .filter-grid-flag {{
+    .filter-grid-flag,
+    .att-qgrid-flag {{
         display: none;
     }}
     </style>
@@ -1045,6 +1150,10 @@ def switch_menu_callback(menu_name, class_filter=None):
     st.session_state["current_menu"] = menu_name
     if class_filter is not None:
         st.session_state["att_focus_class"] = class_filter
+
+
+def set_att_class_callback(class_filter: str):
+    st.session_state["att_focus_class"] = class_filter
 
 
 def safe_str(val) -> str:
@@ -1739,6 +1848,133 @@ def sync_sheet_sorted_by_date(ws_target, min_cols: int = 5, date_col_name: str =
 
     if cells:
         chunked_update(ws_target, cells)
+
+
+def save_attendance_and_update_stats(
+    ws_roster,
+    ws_stat_target,
+    df_all: pd.DataFrame,
+    roster_headers: list,
+    sel_w: str,
+    target_date: datetime.date,
+    att_updates: dict,
+    is_skip: bool = False,
+    update_meta: bool = False,
+    guest_in: int = 0,
+    event_text: str = "",
+    custom_note: str = "",
+) -> tuple:
+    """
+    반별 저장 및 전체 저장 공용 엔진 (동시 접속 덮어쓰기 방지):
+    1) att_updates에 포함된 인원의 출석 셀만 정확히 업데이트 (다른 반 데이터 보존)
+    2) 구글 시트의 해당 주차 출석 열 전체를 실시간 다시 읽어 전체 부서 합계 정확 재산출
+    3) 주차별통계 시트도 실시간 조회해 중복 행 생성을 막고 기존 행사명/추가/비고 보존
+    """
+    ah = safe_get_headers(ws_roster, roster_headers)
+    if sel_w in ah:
+        tc = ah.index(sel_w) + 1
+    else:
+        tc = len(ah) + 1
+        ensure_sheet_cols(ws_roster, tc)
+        gs_retry(ws_roster.update_cell, 1, tc, sel_w)
+
+    vdf = df_all[df_all.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
+
+    if is_skip:
+        clear_cells = [gspread.Cell(int(r["sheet_row"]), tc, "") for _, r in vdf.iterrows()]
+        if clear_cells:
+            chunked_update(ws_roster, clear_cells)
+        save_s, save_t = 0, 0
+    else:
+        if att_updates:
+            cells_att = [gspread.Cell(int(rs), tc, "1" if v else "") for rs, v in att_updates.items()]
+            chunked_update(ws_roster, cells_att)
+
+        # 다른 반 선생님이 방금 저장한 출석까지 누락 없이 합산하기 위해 해당 열을 실시간 재조회
+        live_col_vals = gs_retry(ws_roster.col_values, tc)
+
+        def _live_val(s_row):
+            idx = int(s_row) - 1
+            return str(live_col_vals[idx]).strip() if 0 <= idx < len(live_col_vals) else ""
+
+        vdf["_live_att"] = vdf["sheet_row"].apply(_live_val)
+        for rs, v in att_updates.items():
+            vdf.loc[vdf["sheet_row"] == int(rs), "_live_att"] = "1" if v else ""
+
+        save_s = len(vdf[(vdf["role"] == "student") & (vdf["_live_att"] == "1")])
+        save_t = len(vdf[(vdf["role"].isin(["teacher", "pastor"])) & (vdf["_live_att"] == "1")])
+
+    # 주차별통계 시트 실시간 조회 (동시 첫 저장 시 중복 주차 행 방지)
+    stat_all_vals = gs_retry(ws_stat_target.get_all_values)
+    sh_cols = [str(h).strip() for h in stat_all_vals[0]] if len(stat_all_vals) > 0 else []
+    norm = lambda x: re.sub(r"\s+", "", str(x))
+    hmap = {norm(h): i for i, h in enumerate(sh_cols)}
+
+    req_h = [
+        "주차", "행사명", "유년부 재적", "유년부 출석", "추가",
+        "유년부 합계", "교사재적", "교사출석", "총합", "비고", "업데이트일시",
+    ]
+    miss = [h for h in req_h if norm(h) not in hmap]
+    if miss:
+        sc = len(sh_cols) + 1
+        ensure_sheet_cols(ws_stat_target, sc + len(miss))
+        chunked_update(ws_stat_target, [gspread.Cell(1, sc + i, mh) for i, mh in enumerate(miss)])
+        for mh in miss:
+            sh_cols.append(mh)
+            hmap[norm(mh)] = len(sh_cols) - 1
+
+    wk_idx = hmap.get(norm("주차"), 0)
+    existing_stat_row_num = None
+    existing_stat_vals = []
+    for r_offset, r_vals in enumerate(stat_all_vals[1:], start=2):
+        if len(r_vals) > wk_idx and safe_str(r_vals[wk_idx]) == sel_w:
+            existing_stat_row_num = r_offset
+            existing_stat_vals = r_vals
+            break
+
+    # 반별 개별 저장 시 기존 행사명/추가인원/비고를 덮어쓰지 않고 유지
+    final_guest = guest_in
+    final_event = event_text
+    final_note = custom_note
+    if existing_stat_row_num is not None and not update_meta:
+        def _get_live_stat_field(col_candidates, default_v=""):
+            for cand in col_candidates:
+                ci = hmap.get(norm(cand))
+                if ci is not None and ci < len(existing_stat_vals):
+                    return existing_stat_vals[ci]
+            return default_v
+
+        final_guest = parse_int_safe(_get_live_stat_field(["추가", "새친구추가예배"], guest_in))
+        final_event = safe_str(_get_live_stat_field(["행사명"], event_text))
+        final_note = safe_str(_get_live_stat_field(["비고", "내용(비고)"], custom_note))
+
+    nrow = list(existing_stat_vals)[: len(sh_cols)] + [""] * max(0, len(sh_cols) - len(existing_stat_vals))
+    vmap = {
+        norm("주차"): sel_w,
+        norm("행사명"): final_event,
+        norm("유년부 재적"): len(vdf[vdf["role"] == "student"]),
+        norm("유년부 출석"): save_s,
+        norm("추가"): final_guest,
+        norm("유년부 합계"): save_s + final_guest,
+        norm("교사재적"): len(vdf[vdf["role"].isin(["teacher", "pastor"])]),
+        norm("교사출석"): save_t,
+        norm("총합"): save_s + final_guest + save_t,
+        norm("비고"): final_note,
+        norm("업데이트일시"): str(datetime.datetime.now()),
+    }
+    for k, v in vmap.items():
+        if k in hmap:
+            nrow[hmap[k]] = v
+
+    if existing_stat_row_num is not None:
+        chunked_update(
+            ws_stat_target,
+            [gspread.Cell(existing_stat_row_num, ci + 1, str(val)) for ci, val in enumerate(nrow)],
+        )
+    else:
+        gs_retry(ws_stat_target.append_row, [str(v) for v in nrow])
+
+    return save_s, save_t, final_guest
 
 
 def finish_and_return(msg: str, next_sub_key: str = None, next_sub_val: str = None, reset_media_keys=None):
@@ -2534,10 +2770,11 @@ if st.session_state["current_menu"] == "🏫 반":
             ["전체반"] + existing_classes_sorted,
             format_func=lambda x: "전체반" if x == "전체반" else class_display_map.get(x, x),
         )
-        pc_cols = st.selectbox("PC 열 수", [4, 5], index=0 if st.session_state["pc_grid_cols"] == 4 else 1)
-        if pc_cols != st.session_state["pc_grid_cols"]:
-            st.session_state["pc_grid_cols"] = pc_cols
-            st.rerun()
+        with safe_container(key="pc_cols_wrap"):
+            pc_cols = st.selectbox("PC 열 수", [4, 5], index=0 if st.session_state["pc_grid_cols"] == 4 else 1)
+            if pc_cols != st.session_state["pc_grid_cols"]:
+                st.session_state["pc_grid_cols"] = pc_cols
+                st.rerun()
         show_inactive_class = st.toggle("비활성 인원 표시", value=False)
 
     with st.expander("🛠️ 반편성 / 담임·보조·직책 일괄 지정"):
@@ -2695,11 +2932,19 @@ if st.session_state["current_menu"] == "🏫 반":
 
         with st.container(border=True):
             st.markdown('<div class="class-group-box"></div>', unsafe_allow_html=True)
-            st.markdown(
-                f"<div class='class-header'>{esc(cls_title)} "
-                f"<span style='font-size:0.84rem; font-weight:600;'>({cnt_lbl})</span></div>",
-                unsafe_allow_html=True,
-            )
+            with safe_container(key=f"cls_hdr_row_{current_year}_{cls_idx}"):
+                st.markdown(
+                    f"<div class='class-header class-hdr-with-btn'><span>{esc(cls_title)} "
+                    f"<span style='font-size:0.84rem; font-weight:600;'>({cnt_lbl})</span></span></div>",
+                    unsafe_allow_html=True,
+                )
+                st.button(
+                    "✅ 출석",
+                    key=f"go_att_{current_year}_{cls_idx}",
+                    help=f"'{cls_title}' 출석 체크로 바로 이동",
+                    on_click=switch_menu_callback,
+                    args=("✅ 출석", cls_str),
+                )
 
             # 반 상단 담임 / 보조선생님 카드 (동일한 반응형 Grid 사용 -> 폴드 펼침에서도 1칸 깔끔 유지)
             if ext_teachers:
@@ -2816,14 +3061,15 @@ if st.session_state["current_menu"] == "🏫 반":
                                     st.error(f"❌ 등록 실패: {format_api_error(err)}")
 
 elif st.session_state["current_menu"] == "✅ 출석":
-    st.markdown(f"#### ✅ {current_year}년 주간 출석 체크")
+    st.markdown(f"#### ✅ {current_year}년 주간 출석 체크 (반별 저장 / 전체 저장)")
     att_classes = sorted([str(c) for c in df[class_col].unique() if safe_str(c)], key=class_sort_key)
     att_map = {c: get_class_display_title(c, df, class_col) for c in att_classes}
     att_opts = ["전체보기"] + att_classes
-    def_ci = att_opts.index(st.session_state["att_focus_class"]) if st.session_state["att_focus_class"] in att_opts else 0
+    if st.session_state.get("att_focus_class") not in att_opts:
+        st.session_state["att_focus_class"] = "전체보기"
 
     with st.container(border=True):
-        c1, c2 = st.columns(2, gap="small")
+        c1, c2 = st.columns([1.6, 1.2], gap="small")
         with c1:
             sel_w_raw = st.selectbox(
                 "출석 주차 / 기준일",
@@ -2839,24 +3085,23 @@ elif st.session_state["current_menu"] == "✅ 출석":
                 target_date = get_date_from_week_str(sel_w_raw)
         with c2:
             sel_class = st.selectbox(
-                "반 필터",
+                "반 필터 (담임선생님은 본인 반 선택)",
                 att_opts,
-                index=def_ci,
+                index=att_opts.index(st.session_state["att_focus_class"]),
                 format_func=lambda x: "전체보기" if x == "전체보기" else att_map.get(x, x),
             )
             st.session_state["att_focus_class"] = sel_class
             show_inact_att = st.checkbox("👀 비활성 포함 전체명단 표시", value=False)
 
-    att_df = df.copy() if show_inact_att else df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
-    if sel_class != "전체보기":
-        att_df = att_df[att_df[class_col] == sel_class]
-    if sel_w not in att_df.columns:
-        att_df[sel_w] = ""
+    # 전체 부서 기준 출석 현황 계산 (반 필터와 무관하게 반별 저장 현황 파악)
+    full_att_df = df.copy() if show_inact_att else df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
+    if sel_w not in full_att_df.columns:
+        full_att_df[sel_w] = ""
 
-    ui_s = att_df[att_df["role"] == "student"]
-    ui_t = att_df[att_df["role"].isin(["teacher", "pastor"])]
-    s_p = len(ui_s[ui_s[sel_w].astype(str).str.strip() == "1"])
-    t_p = len(ui_t[ui_t[sel_w].astype(str).str.strip() == "1"])
+    full_s_df = full_att_df[full_att_df["role"] == "student"]
+    full_t_df = full_att_df[full_att_df["role"].isin(["teacher", "pastor"])]
+    full_s_p = len(full_s_df[full_s_df[sel_w].astype(str).str.strip() == "1"])
+    full_t_p = len(full_t_df[full_t_df[sel_w].astype(str).str.strip() == "1"])
 
     saved_guest, saved_note, saved_event = 0, "", ""
     if not df_stat.empty and "주차" in df_stat.columns:
@@ -2866,143 +3111,270 @@ elif st.session_state["current_menu"] == "✅ 출석":
             saved_event = safe_str(mt.iloc[0].get("행사명", ""))
             saved_note = safe_str(mt.iloc[0].get("비고", mt.iloc[0].get("내용(비고)", "")))
 
-    st.markdown(
-        f"<div class='summary-strip'>"
-        f"<div class='summary-chip'>학생 <b>{s_p}</b>/{len(ui_s)}</div>"
-        f"<div class='summary-chip'>교사 <b>{t_p}</b>/{len(ui_t)}</div>"
-        f"<div class='summary-chip'>유년부합 <b>{s_p + saved_guest}</b></div>"
-        f"<div class='summary-chip highlight'>총합 <b>{s_p + saved_guest + t_p}</b></div>"
-        f"</div>",
-        unsafe_allow_html=True,
-    )
+    # 반별 저장 현황 계산 + 원터치 반 선택 현황판
+    cls_status_info = []
+    done_cls_cnt = 0
+    for c_item in att_classes:
+        c_sub = full_att_df[full_att_df[class_col] == c_item]
+        c_tot = len(c_sub)
+        c_chk = len(c_sub[c_sub[sel_w].astype(str).str.strip() == "1"])
+        if c_chk > 0:
+            done_cls_cnt += 1
+        cls_status_info.append((c_item, c_chk, c_tot))
 
-    with st.expander("🛠️ 추가 입력 (행사명 / 추가인원 / 비고)", expanded=bool(saved_event or saved_note or saved_guest)):
+    with st.container(border=True):
+        st.caption(f"🎯 **반별 출석 현황** ({done_cls_cnt}/{len(att_classes)}개 반 체크됨 · 반 버튼을 누르면 내 반만 빠르게 체크하고 저장할 수 있습니다)")
+        with safe_container(key=f"att_quick_grid_{current_year}_{sel_w}"):
+            st.markdown('<span class="att-qgrid-flag"></span>', unsafe_allow_html=True)
+            st.button(
+                f"📋 전체 ({full_s_p + full_t_p})",
+                key=f"aq_all_{current_year}_{sel_w}",
+                type="primary" if sel_class == "전체보기" else "secondary",
+                use_container_width=True,
+                on_click=set_att_class_callback,
+                args=("전체보기",),
+            )
+            for idx_q, (c_item, c_chk, c_tot) in enumerate(cls_status_info):
+                c_short = base_class_code(c_item)
+                mark = "✅" if c_chk > 0 else "⬜"
+                st.button(
+                    f"{mark} {c_short} ({c_chk}/{c_tot})",
+                    key=f"aq_{current_year}_{sel_w}_{idx_q}",
+                    type="primary" if sel_class == c_item else "secondary",
+                    use_container_width=True,
+                    help=att_map.get(c_item, c_item),
+                    on_click=set_att_class_callback,
+                    args=(c_item,),
+                )
+
+    att_df = full_att_df if sel_class == "전체보기" else full_att_df[full_att_df[class_col] == sel_class].copy()
+
+    if sel_class == "전체보기":
+        st.markdown(
+            f"<div class='summary-strip'>"
+            f"<div class='summary-chip'>학생 <b>{full_s_p}</b>/{len(full_s_df)}</div>"
+            f"<div class='summary-chip'>교사 <b>{full_t_p}</b>/{len(full_t_df)}</div>"
+            f"<div class='summary-chip'>유년부합 <b>{full_s_p + saved_guest}</b></div>"
+            f"<div class='summary-chip highlight'>전체 총합 <b>{full_s_p + saved_guest + full_t_p}</b></div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+    else:
+        sel_s_p = len(att_df[att_df[sel_w].astype(str).str.strip() == "1"])
+        st.markdown(
+            f"<div class='summary-strip'>"
+            f"<div class='summary-chip'>{esc(base_class_code(sel_class))} 출석 <b>{sel_s_p}</b>/{len(att_df)}</div>"
+            f"<div class='summary-chip'>전체 학생 <b>{full_s_p}</b>/{len(full_s_df)}</div>"
+            f"<div class='summary-chip'>전체 교사 <b>{full_t_p}</b>/{len(full_t_df)}</div>"
+            f"<div class='summary-chip highlight'>전체 총합 <b>{full_s_p + saved_guest + full_t_p}</b></div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+    with st.expander("🛠️ 추가 입력 (행사명 / 추가인원 / 비고 / 휴강)", expanded=bool(saved_event or saved_note or saved_guest)):
         e1, e2, e3 = st.columns([1, 2, 2], gap="small")
         guest_in = e1.number_input("🎉 추가 인원", min_value=0, value=saved_guest)
         event_text = e2.text_input("📢 행사명", value=saved_event, placeholder="예: 여름성경학교")
         custom_note = e3.text_input("📝 비고", value=saved_note)
         is_skip = st.toggle("⚠️ 예배 휴강(전체 결석 처리)")
 
-    with st.form(f"att_form_{current_year}"):
-        new_att = {}
+    meta_changed = (guest_in != saved_guest) or (event_text != saved_event) or (custom_note != saved_note)
+
+    # 단일 Form 안에 '반별 출석 저장' + '전체 출석 저장' 모두 제공
+    with st.form(f"att_form_{current_year}_{sel_w}_{sel_class}"):
+        new_att_all = {}
+        new_att_by_class = {}
+        cls_save_clicked = {}
+        save_all_top = False
+
+        if sel_class == "전체보기" and not is_skip:
+            save_all_top = st.form_submit_button(
+                "💾 전체 출석 저장 및 통계 반영 (상단)",
+                type="primary",
+                use_container_width=True,
+            )
+
         if not is_skip:
             grouped = att_df.groupby(class_col)
             for grp_idx, grp_nm in enumerate(sorted(grouped.groups.keys(), key=class_sort_key)):
                 g_str = str(grp_nm)
+                g_short = base_class_code(g_str) or g_str
                 is_sg = is_staff_group_name(g_str)
-                st.markdown(f"<div class='class-header'>🏷️ {esc(att_map.get(g_str, g_str))}</div>", unsafe_allow_html=True)
-
                 gdf = grouped.get_group(grp_nm).copy()
+
                 if is_sg:
                     gdf["_s"] = gdf.apply(get_teacher_sort_tuple, axis=1)
                     gdf = gdf.sort_values(by="_s")
                 else:
                     gdf = gdf.sort_values(by=["이름"])
 
-                with safe_container(key=f"agrid_{current_year}_{grp_idx}"):
-                    st.markdown('<span class="agrid-flag"></span>', unsafe_allow_html=True)
-                    for _, row in gdf.iterrows():
-                        inact_f = row["is_inactive"]
-                        if inact_f:
-                            icon = "🚫"
-                        elif row["role"] == "pastor":
-                            icon = "✝️"
-                        elif row["role"] == "teacher":
-                            icon = "🧑‍🏫"
-                        elif row["is_new_friend"]:
-                            icon = "🌱"
-                        else:
-                            icon = "👤"
+                # 특정 반 단독 선택 모드: 해당 반 담임/보조선생님도 함께 출석체크 가능
+                extra_hr_rows = []
+                if sel_class != "전체보기" and not is_sg:
+                    in_grp_ids = set(gdf["sheet_row"].astype(int).tolist())
+                    for td in get_teachers_for_class(g_str, full_att_df, class_col):
+                        if int(td["sheet_row"]) not in in_grp_ids:
+                            extra_hr_rows.append(td)
 
-                        pu = normalize_media_url(row.get("사진", ""))
-                        av_a = (
-                            f'<img src="{pu}" loading="lazy" class="mcard-av">'
-                            if pu.startswith("http")
-                            else f'<div class="mcard-av-icon">{icon}</div>'
-                        )
-                        under = f"<div class='photo-under-badge'>{esc(row['inactive_text'])}</div>" if inact_f else ""
-                        tags = []
-                        if safe_str(row.get("staff_pos", "")):
-                            tags.append(safe_str(row["staff_pos"]))
-                        if is_sg and safe_str(row.get("assigned_class", "")):
-                            tags.append(f"{row['assigned_class']}{row['assigned_role']}")
-                        tgl_lbl = f"{row['이름']} ({'·'.join(tags)})" if tags else safe_str(row["이름"])
+                grp_saved_cnt = len(gdf[gdf[sel_w].astype(str).str.strip() == "1"])
+                grp_total_cnt = len(gdf)
+                pill_cls = "att-cls-done" if grp_saved_cnt > 0 else "att-cls-todo"
+                pill_txt = f"저장됨 {grp_saved_cnt}/{grp_total_cnt}명" if grp_saved_cnt > 0 else f"미체크 0/{grp_total_cnt}명"
 
-                        with safe_container(border=True, key=f"acard_{current_year}_{row['sheet_row']}"):
-                            st.markdown(f"<div class='acard-av-wrap'>{av_a}{under}</div>", unsafe_allow_html=True)
-                            is_on = str(row.get(sel_w, "")).strip() == "1"
-                            new_att[str(row["sheet_row"])] = st.toggle(
-                                tgl_lbl,
-                                value=is_on,
-                                key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}",
+                cls_att_dict = {}
+                with st.container(border=True):
+                    st.markdown('<div class="class-group-box"></div>', unsafe_allow_html=True)
+                    st.markdown(
+                        f"<div class='class-header'>"
+                        f"<span>🏷️ {esc(att_map.get(g_str, g_str))}</span>"
+                        f"<span class='att-cls-pill {pill_cls}'>{pill_txt}</span>"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+
+                    with safe_container(key=f"agrid_{current_year}_{grp_idx}"):
+                        st.markdown('<span class="agrid-flag"></span>', unsafe_allow_html=True)
+
+                        # 단독 반 보기일 때 담임/보조 선생님 카드 상단 표시
+                        for td in extra_hr_rows:
+                            t_icon = "✝️" if td.get("role") == "pastor" else "🧑‍🏫"
+                            pu = normalize_media_url(td.get("사진", ""))
+                            av_t = (
+                                f'<img src="{pu}" loading="lazy" class="mcard-av">'
+                                if pu.startswith("http")
+                                else f'<div class="mcard-av-icon">{t_icon}</div>'
                             )
+                            t_role_txt = safe_str(td.get("assigned_role", "담임")) or "담임"
+                            t_lbl = f"{td['이름']} ({t_role_txt})"
+                            t_on = str(td.get(sel_w, "")).strip() == "1"
+                            with safe_container(border=True, key=f"acard_hr_{current_year}_{td['sheet_row']}"):
+                                st.markdown(f"<div class='acard-av-wrap'>{av_t}</div>", unsafe_allow_html=True)
+                                val_t = st.toggle(
+                                    t_lbl,
+                                    value=t_on,
+                                    key=f"tgl_{current_year}_{td['sheet_row']}_{sel_w}",
+                                )
+                                cls_att_dict[str(td["sheet_row"])] = val_t
+                                new_att_all[str(td["sheet_row"])] = val_t
 
-        if st.form_submit_button("💾 출석 저장 및 통계 반영", type="primary", use_container_width=True):
+                        # 해당 반 소속 인원 카드
+                        for _, row in gdf.iterrows():
+                            inact_f = row["is_inactive"]
+                            if inact_f:
+                                icon = "🚫"
+                            elif row["role"] == "pastor":
+                                icon = "✝️"
+                            elif row["role"] == "teacher":
+                                icon = "🧑‍🏫"
+                            elif row["is_new_friend"]:
+                                icon = "🌱"
+                            else:
+                                icon = "👤"
+
+                            pu = normalize_media_url(row.get("사진", ""))
+                            av_a = (
+                                f'<img src="{pu}" loading="lazy" class="mcard-av">'
+                                if pu.startswith("http")
+                                else f'<div class="mcard-av-icon">{icon}</div>'
+                            )
+                            under = f"<div class='photo-under-badge'>{esc(row['inactive_text'])}</div>" if inact_f else ""
+                            tags = []
+                            if safe_str(row.get("staff_pos", "")):
+                                tags.append(safe_str(row["staff_pos"]))
+                            if is_sg and safe_str(row.get("assigned_class", "")):
+                                tags.append(f"{row['assigned_class']}{row['assigned_role']}")
+                            tgl_lbl = f"{row['이름']} ({'·'.join(tags)})" if tags else safe_str(row["이름"])
+
+                            with safe_container(border=True, key=f"acard_{current_year}_{row['sheet_row']}"):
+                                st.markdown(f"<div class='acard-av-wrap'>{av_a}{under}</div>", unsafe_allow_html=True)
+                                is_on = str(row.get(sel_w, "")).strip() == "1"
+                                val_r = st.toggle(
+                                    tgl_lbl,
+                                    value=is_on,
+                                    key=f"tgl_{current_year}_{row['sheet_row']}_{sel_w}",
+                                )
+                                cls_att_dict[str(row["sheet_row"])] = val_r
+                                new_att_all[str(row["sheet_row"])] = val_r
+
+                    new_att_by_class[g_str] = cls_att_dict
+
+                    # 반별 개별 저장 버튼
+                    btn_type = "primary" if sel_class != "전체보기" else "secondary"
+                    cls_save_clicked[g_str] = st.form_submit_button(
+                        f"💾 {g_short} 출석 저장",
+                        type=btn_type,
+                        use_container_width=True,
+                    )
+
+        save_all_bottom = False
+        if sel_class == "전체보기" or is_skip:
+            save_all_bottom = st.form_submit_button(
+                "💾 전체 출석 저장 및 통계 반영",
+                type="primary",
+                use_container_width=True,
+            )
+
+        # 저장 버튼 분기 처리 (반별 저장 vs 전체 저장)
+        clicked_cls_list = [c_k for c_k, is_clk in cls_save_clicked.items() if is_clk]
+        if clicked_cls_list:
+            target_cls_save = clicked_cls_list[0]
+            target_cls_short = base_class_code(target_cls_save) or target_cls_save
+            cls_updates = new_att_by_class.get(target_cls_save, {})
             try:
-                with st.spinner("저장 중..."):
-                    ah = safe_get_headers(ws, headers)
-                    tc = ah.index(sel_w) + 1 if sel_w in ah else len(ah) + 1
-                    if sel_w not in ah:
-                        ensure_sheet_cols(ws, tc)
-                        gs_retry(ws.update_cell, 1, tc, sel_w)
-                    if not is_skip and new_att:
-                        cells_att = [gspread.Cell(int(rs), tc, "1" if v else "") for rs, v in new_att.items()]
-                        chunked_update(ws, cells_att)
-
-                    vdf = df[df.apply(lambda r: is_enrolled_at_date(r, target_date), axis=1)].copy()
-                    if sel_w not in vdf.columns:
-                        vdf[sel_w] = ""
-                    if is_skip:
-                        save_s, save_t = 0, 0
-                    else:
-                        for rs, v in new_att.items():
-                            vdf.loc[vdf["sheet_row"] == int(rs), sel_w] = "1" if v else ""
-                        save_s = len(vdf[(vdf["role"] == "student") & (vdf[sel_w].astype(str).str.strip() == "1")])
-                        save_t = len(vdf[(vdf["role"].isin(["teacher", "pastor"])) & (vdf[sel_w].astype(str).str.strip() == "1")])
-
-                    sh_cols = safe_get_headers(ws_stat, list(df_stat.columns) if not df_stat.empty else [])
-                    norm = lambda x: re.sub(r"\s+", "", str(x))
-                    hmap = {norm(h): i for i, h in enumerate(sh_cols)}
-                    req_h = [
-                        "주차", "행사명", "유년부 재적", "유년부 출석", "추가",
-                        "유년부 합계", "교사재적", "교사출석", "총합", "비고", "업데이트일시",
-                    ]
-                    miss = [h for h in req_h if norm(h) not in hmap]
-                    if miss:
-                        sc = len(sh_cols) + 1
-                        ensure_sheet_cols(ws_stat, sc + len(miss))
-                        chunked_update(ws_stat, [gspread.Cell(1, sc + i, mh) for i, mh in enumerate(miss)])
-                        for mh in miss:
-                            sh_cols.append(mh)
-                            hmap[norm(mh)] = len(sh_cols) - 1
-
-                    nrow = [""] * len(sh_cols)
-                    vmap = {
-                        norm("주차"): sel_w,
-                        norm("행사명"): event_text,
-                        norm("유년부 재적"): len(vdf[vdf["role"] == "student"]),
-                        norm("유년부 출석"): save_s,
-                        norm("추가"): guest_in,
-                        norm("유년부 합계"): save_s + guest_in,
-                        norm("교사재적"): len(vdf[vdf["role"].isin(["teacher", "pastor"])]),
-                        norm("교사출석"): save_t,
-                        norm("총합"): save_s + guest_in + save_t,
-                        norm("비고"): custom_note,
-                        norm("업데이트일시"): str(datetime.datetime.now()),
-                    }
-                    for k, v in vmap.items():
-                        if k in hmap:
-                            nrow[hmap[k]] = v
-
-                    ms = df_stat[df_stat["주차"] == sel_w] if not df_stat.empty and "주차" in df_stat.columns else pd.DataFrame()
-                    if not ms.empty:
-                        ri = int(ms.iloc[0]["sheet_row"])
-                        chunked_update(ws_stat, [gspread.Cell(ri, ci + 1, str(val)) for ci, val in enumerate(nrow)])
-                    else:
-                        gs_retry(ws_stat.append_row, [str(v) for v in nrow])
-                finish_and_return(f"✅ {sel_w} 출석 및 통계가 저장되었습니다.")
+                with st.spinner(f"'{target_cls_short}' 출석 저장 및 통계 반영 중..."):
+                    save_s, save_t, fin_g = save_attendance_and_update_stats(
+                        ws_roster=ws,
+                        ws_stat_target=ws_stat,
+                        df_all=df,
+                        roster_headers=headers,
+                        sel_w=sel_w,
+                        target_date=target_date,
+                        att_updates=cls_updates,
+                        is_skip=False,
+                        update_meta=meta_changed,
+                        guest_in=guest_in,
+                        event_text=event_text,
+                        custom_note=custom_note,
+                    )
+                cls_checked_cnt = sum(1 for v in cls_updates.values() if v)
+                finish_and_return(
+                    f"✅ [{sel_w}] {target_cls_short} 출석 저장 완료! "
+                    f"({target_cls_short}: {cls_checked_cnt}/{len(cls_updates)}명 · 전체 학생 {save_s}명, 교사 {save_t}명)"
+                )
             except Exception as err:
-                st.error(f"❌ 출석 저장 실패: {format_api_error(err)}")
+                st.error(f"❌ {target_cls_short} 출석 저장 실패: {format_api_error(err)}")
+
+        elif save_all_top or save_all_bottom:
+            try:
+                with st.spinner("전체 출석 저장 및 통계 반영 중..."):
+                    save_s, save_t, fin_g = save_attendance_and_update_stats(
+                        ws_roster=ws,
+                        ws_stat_target=ws_stat,
+                        df_all=df,
+                        roster_headers=headers,
+                        sel_w=sel_w,
+                        target_date=target_date,
+                        att_updates=new_att_all,
+                        is_skip=is_skip,
+                        update_meta=True,
+                        guest_in=guest_in,
+                        event_text=event_text,
+                        custom_note=custom_note,
+                    )
+                finish_and_return(
+                    f"✅ [{sel_w}] 전체 출석 저장 완료! (학생 {save_s}명 + 추가 {fin_g}명, 교사 {save_t}명 = 총 {save_s + fin_g + save_t}명)"
+                )
+            except Exception as err:
+                st.error(f"❌ 전체 출석 저장 실패: {format_api_error(err)}")
+
+    if sel_class != "전체보기":
+        st.button(
+            "📋 전체 반 출석 보기",
+            use_container_width=True,
+            key=f"back_all_att_{current_year}",
+            on_click=set_att_class_callback,
+            args=("전체보기",),
+        )
 
     # 연간 출석 현황 일괄 수정 에디터 (전체 주차 체크박스 편집)
     with st.expander("📊 연간 출석 현황 에디터 (전체 주차 일괄 수정)", expanded=False):
