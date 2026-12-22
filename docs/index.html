@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>26년 슈팅스타 통합관리</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0366d6" />
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: sans-serif; }
+    #install-bar {
+      display: none;
+      background: #0366d6;
+      color: #fff;
+      padding: 12px 16px;
+      text-align: center;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    iframe { width: 100%; height: 100%; border: none; display: block; }
+  </style>
+</head>
+<body>
+  <div id="install-bar">📲 여기를 눌러 홈 화면에 앱 설치하기</div>
+  <iframe src="https://kids-app-u3rzr297wibdhmwqj8kngh.streamlit.app/?embed=true" allow="camera; microphone"></iframe>
+
+  <script>
+    // 1. 카카오톡 인앱 브라우저 접속 시 안드로이드 크롬으로 자동 이동
+    const ua = navigator.userAgent.toLowerCase();
+    if (ua.includes('kakaotalk') && ua.includes('android')) {
+      const targetUrl = location.href.replace(/^https?:\/\//, '');
+      location.href = `intent://${targetUrl}#Intent;scheme=https;package=com.android.chrome;end`;
+    }
+
+    // 2. 서비스 워커 등록
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+
+    // 3. 안드로이드 '앱 설치' 버튼 활성화
+    let deferredPrompt;
+    const installBar = document.getElementById('install-bar');
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBar.style.display = 'block';
+    });
+
+    installBar.addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        installBar.style.display = 'none';
+      }
+      deferredPrompt = null;
+    });
+  </script>
+</body>
+</html>
