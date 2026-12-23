@@ -63,13 +63,19 @@ ROSTER_2027_HEADERS = [
     "등록일", "변동일", "학교", "부모(아빠/엄마)", "연락처", "주소", "비고1", "비고2",
 ]
 
-COMMON_MENUS = [
-    "🏫 반", "✅ 출석", "📋 교적부 관리",
-    "🌱 새친구", "🎂 생일", "🙏 기도순서",
-    "📝 주보", "⚙️ 행사", "📊 통계",
+# 일반사용자 핵심 메뉴 (6개, 3×2 간소화 배치)
+USER_MENUS = [
+    "🏫 반", "✅ 출석", "🎂 생일",
+    "🙏 기도순서", "📝 주보", "⚙️ 행사",
 ]
+# 관리자 전용 운영 메뉴 (3개)
+ADMIN_OPS_MENUS = [
+    "📋 교적부 관리", "🌱 새친구", "📊 통계",
+]
+# 관리자 전용 재정 메뉴 (2개)
 FINANCE_MENU_LIST = ["🧾 비용집행관리", "💰 교사 회비 사용내역"]
-FINANCE_MENUS = set(FINANCE_MENU_LIST)
+ADMIN_ONLY_MENUS = set(ADMIN_OPS_MENUS + FINANCE_MENU_LIST)
+FINANCE_MENUS = ADMIN_ONLY_MENUS
 
 MENU_SHORT_LABELS = {
     "🏫 반": "🏫 반",
@@ -227,7 +233,7 @@ st.html(
 )
 
 # ==========================================
-# 글로벌 CSS: 불필요 영역 제거 + 최신 Streamlit 반응형 Grid (폴드7 접힘/펼침 + PC)
+# 글로벌 CSS: 불필요 영역 제거 + 상단 겹침 방지 + 반응형 Grid (폴드7 접힘/펼침 + PC)
 # ==========================================
 pc_cols_css = int(st.session_state.get("pc_grid_cols", 5))
 
@@ -315,7 +321,16 @@ st.markdown(
         font-weight: 700 !important;
     }}
 
-    /* 2. 상단 구분형 메뉴바 (stVerticalBlock + 구버전 stVerticalBlockBorderWrapper 동시 지원) */
+    /* 2. 상단 구분형 메뉴바 (stMarkdownContainer 음수 여백 제거로 글자 겹침 원천 차단) */
+    div[data-testid="stMarkdownContainer"]:has(.top-brand-bar),
+    div[data-testid="stMarkdownContainer"]:has(.nav-section-divider),
+    div[data-testid="stMarkdown"]:has(.top-brand-bar),
+    div[data-testid="stMarkdown"]:has(.nav-section-divider) {{
+        margin: 0 !important;
+        margin-bottom: 0 !important;
+        padding: 0 !important;
+        line-height: normal !important;
+    }}
     div[data-testid="stVerticalBlock"][class*="st-key-top_nav_box"],
     div[class*="st-key-top_nav_box"] > div[data-testid="stVerticalBlock"],
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker),
@@ -323,19 +338,19 @@ st.markdown(
         background: linear-gradient(180deg, #eff6ff 0%, #f8fbff 100%) !important;
         border: 1.5px solid #bfdbfe !important;
         border-radius: 14px !important;
-        padding: 8px 9px !important;
-        margin-bottom: 8px !important;
+        padding: 10px 10px 12px 10px !important;
+        margin-bottom: 10px !important;
         box-shadow: 0 2px 8px rgba(3, 102, 214, 0.06);
-        gap: 4px !important;
+        gap: 8px !important;
     }}
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) div[data-testid="stHorizontalBlock"],
     div[class*="st-key-top_nav_box"] div[data-testid="stHorizontalBlock"] {{
         display: flex !important;
         flex-direction: row !important;
         flex-wrap: nowrap !important;
-        gap: 5px !important;
+        gap: 6px !important;
         align-items: center !important;
-        margin-bottom: 2px !important;
+        margin: 0 !important;
     }}
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) div[data-testid="stHorizontalBlock"] > div[data-testid="column"],
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"],
@@ -347,11 +362,11 @@ st.markdown(
     }}
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button,
     div[class*="st-key-top_nav_box"] button {{
-        min-height: 34px !important;
-        height: 34px !important;
+        min-height: 36px !important;
+        height: 36px !important;
         padding: 2px 4px !important;
         border-radius: 9px !important;
-        line-height: 1.1 !important;
+        line-height: 1.15 !important;
     }}
     div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button p,
     div[class*="st-key-top_nav_box"] button p {{
@@ -364,13 +379,17 @@ st.markdown(
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 4px;
+        padding: 2px 2px 8px 2px;
+        margin: 0 0 2px 0;
+        border-bottom: 1.5px solid #dbeafe;
         gap: 6px;
+        line-height: 1.4;
     }}
     .top-brand-title {{
-        font-size: 1.02rem;
+        font-size: 1.05rem;
         font-weight: 800;
         color: #0b4ea2;
+        line-height: 1.4;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -378,7 +397,7 @@ st.markdown(
     .role-pill {{
         font-size: 0.74rem;
         font-weight: 800;
-        padding: 2px 9px;
+        padding: 3px 9px;
         border-radius: 999px;
         white-space: nowrap;
     }}
@@ -388,24 +407,33 @@ st.markdown(
         border: 1px solid #93c5fd;
     }}
     .role-user {{
-        background: #e2e8f0;
-        color: #334155;
-        border: 1px solid #cbd5e1;
+        background: #ecfdf5;
+        color: #047857;
+        border: 1px solid #6ee7b7;
     }}
     .nav-section-divider {{
-        font-size: 0.74rem;
+        font-size: 0.78rem;
         font-weight: 800;
-        color: #475569;
-        border-top: 1px dashed #cbd5e1;
+        line-height: 1.4;
+        color: #1e3a8a;
+        background: #e8f1ff;
+        border-left: 3.5px solid #0366d6;
+        border-radius: 6px;
         margin: 4px 0 2px 0;
-        padding-top: 4px;
+        padding: 4px 8px;
         display: flex;
         align-items: center;
         gap: 4px;
     }}
+    .nav-section-divider.ops-div {{
+        color: #3730a3;
+        background: #eef2ff;
+        border-left-color: #4f46e5;
+    }}
     .nav-section-divider.admin-div {{
-        color: #1d4ed8;
-        border-top-color: #93c5fd;
+        color: #9a3412;
+        background: #fff7ed;
+        border-left-color: #ea580c;
     }}
 
     /* 3. 현황 요약 바 & 라디오 알약 */
@@ -1023,12 +1051,13 @@ st.markdown(
         }}
         div[data-testid="stVerticalBlock"][class*="st-key-top_nav_box"],
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) {{
-            padding: 6px 5px !important;
+            padding: 8px 6px 10px 6px !important;
+            gap: 6px !important;
         }}
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button,
         div[class*="st-key-top_nav_box"] button {{
-            min-height: 33px !important;
-            height: 33px !important;
+            min-height: 34px !important;
+            height: 34px !important;
             padding: 1px 2px !important;
         }}
         div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] > div[data-testid="stMarkdown"] .top-nav-marker) button p,
@@ -1167,7 +1196,7 @@ if not st.session_state["authenticated"]:
                 elif user_pwd and entered == user_pwd:
                     st.session_state["authenticated"] = True
                     st.session_state["user_role_level"] = "user"
-                    if st.session_state["current_menu"] in FINANCE_MENUS:
+                    if st.session_state["current_menu"] in ADMIN_ONLY_MENUS:
                         st.session_state["current_menu"] = "🏫 반"
                     st.rerun()
                 else:
@@ -1185,7 +1214,7 @@ if not GOOGLE_PROXY_URL:
 # 3. 공통 유틸리티, API 재시도, 담임·보조·직책 로직, 안정형 사진 첨부
 # ==========================================
 def switch_menu_callback(menu_name, class_filter=None):
-    if menu_name in FINANCE_MENUS and not is_admin_user:
+    if menu_name in ADMIN_ONLY_MENUS and not is_admin_user:
         menu_name = "🏫 반"
     st.session_state["current_menu"] = menu_name
     if class_filter is not None:
@@ -2344,15 +2373,15 @@ def get_all_data(year_str: str):
 ) = get_all_data(current_year)
 
 # ==========================================
-# 5. 구분된 상단 메뉴바 (주요 메뉴 3×3 + 관리자 재정 2열)
+# 5. 구분된 상단 메뉴바 (일반 간소화 / 관리자 전체 분리)
 # ==========================================
-allowed_menus = COMMON_MENUS + (FINANCE_MENU_LIST if is_admin_user else [])
+allowed_menus = USER_MENUS + (ADMIN_OPS_MENUS + FINANCE_MENU_LIST if is_admin_user else [])
 if st.session_state["current_menu"] not in allowed_menus:
     st.session_state["current_menu"] = "🏫 반"
 
 with safe_container(border=True, key="top_nav_box"):
     st.markdown('<div class="top-nav-marker"></div>', unsafe_allow_html=True)
-    role_badge_txt = "관리자 모드" if is_admin_user else "일반 사용자"
+    role_badge_txt = "🔐 관리자 모드" if is_admin_user else "👤 일반 사용자"
     role_cls = "role-admin" if is_admin_user else "role-user"
     st.markdown(
         f"<div class='top-brand-bar'>"
@@ -2362,36 +2391,38 @@ with safe_container(border=True, key="top_nav_box"):
         unsafe_allow_html=True,
     )
 
-    cur_y = st.session_state["selected_year"]
-    ctrl = st.columns([1.0, 1.0, 1.25, 0.85, 0.85], gap="small")
-    ctrl[0].button(
-        "26년",
-        key="top_y26",
-        use_container_width=True,
-        type="primary" if cur_y == "2026" else "secondary",
-        on_click=select_year_callback,
-        args=("2026",),
-    )
-    ctrl[1].button(
-        "27년",
-        key="top_y27",
-        use_container_width=True,
-        type="primary" if cur_y == "2027" else "secondary",
-        on_click=select_year_callback,
-        args=("2027",),
-    )
-    if ctrl[2].button("🔄 동기화", help="구글 시트 변경사항 즉시 반영", use_container_width=True, key="top_sync"):
-        force_refresh_data()
-    if ctrl[3].button("A-", help="글자 작게", use_container_width=True, key="top_fm"):
-        st.session_state["base_font_size"] = max(13.0, round(font_px - 1.0, 1))
-        st.rerun()
-    if ctrl[4].button("A+", help="글자 크게", use_container_width=True, key="top_fp"):
-        st.session_state["base_font_size"] = min(23.0, round(font_px + 1.0, 1))
-        st.rerun()
+    # 관리자 전용 컨트롤 바 (일반사용자에게는 26년/27년 연도 바 및 동기화 바 숨김)
+    if is_admin_user:
+        cur_y = st.session_state["selected_year"]
+        ctrl = st.columns([1.0, 1.0, 1.25, 0.85, 0.85], gap="small")
+        ctrl[0].button(
+            "26년",
+            key="top_y26",
+            use_container_width=True,
+            type="primary" if cur_y == "2026" else "secondary",
+            on_click=select_year_callback,
+            args=("2026",),
+        )
+        ctrl[1].button(
+            "27년",
+            key="top_y27",
+            use_container_width=True,
+            type="primary" if cur_y == "2027" else "secondary",
+            on_click=select_year_callback,
+            args=("2027",),
+        )
+        if ctrl[2].button("🔄 동기화", help="구글 시트 변경사항 즉시 반영", use_container_width=True, key="top_sync"):
+            force_refresh_data()
+        if ctrl[3].button("A-", help="글자 작게", use_container_width=True, key="top_fm"):
+            st.session_state["base_font_size"] = max(13.0, round(font_px - 1.0, 1))
+            st.rerun()
+        if ctrl[4].button("A+", help="글자 크게", use_container_width=True, key="top_fp"):
+            st.session_state["base_font_size"] = min(23.0, round(font_px + 1.0, 1))
+            st.rerun()
 
     st.markdown('<div class="nav-section-divider">📌 주요 메뉴</div>', unsafe_allow_html=True)
-    for rs in range(0, len(COMMON_MENUS), 3):
-        row_items = COMMON_MENUS[rs : rs + 3]
+    for rs in range(0, len(USER_MENUS), 3):
+        row_items = USER_MENUS[rs : rs + 3]
         m_cols = st.columns(len(row_items), gap="small")
         for ic, mn in enumerate(row_items):
             m_cols[ic].button(
@@ -2404,6 +2435,18 @@ with safe_container(border=True, key="top_nav_box"):
             )
 
     if is_admin_user:
+        st.markdown('<div class="nav-section-divider ops-div">🛠️ 관리자 운영 메뉴</div>', unsafe_allow_html=True)
+        oc = st.columns(len(ADMIN_OPS_MENUS), gap="small")
+        for i_o, on in enumerate(ADMIN_OPS_MENUS):
+            oc[i_o].button(
+                MENU_SHORT_LABELS[on],
+                key=f"tom_{i_o}",
+                type="primary" if st.session_state["current_menu"] == on else "secondary",
+                use_container_width=True,
+                on_click=switch_menu_callback,
+                args=(on,),
+            )
+
         st.markdown('<div class="nav-section-divider admin-div">🔐 관리자 재정 관리</div>', unsafe_allow_html=True)
         fc = st.columns(2, gap="small")
         for i_f, fn in enumerate(FINANCE_MENU_LIST):
@@ -2420,7 +2463,7 @@ if df is None or df.empty:
     st.warning(f"⚠️ {current_year}년 `교적부` 데이터가 비어 있거나 시트 공유 권한 확인이 필요합니다.")
     st.info(
         f"• 시트 주소: https://docs.google.com/spreadsheets/d/{ACTIVE_SHEET_ID}/edit\n"
-        f"• 시트 우측 상단 [공유]에서 서비스 계정 이메일을 편집자로 추가한 뒤 [🔄 동기화]를 눌러주세요."
+        f"• 시트 우측 상단 [공유]에서 서비스 계정 이메일을 편집자로 추가한 뒤 다시 불러오기를 눌러주세요."
     )
     if st.button("🔄 지금 다시 불러오기", type="primary"):
         force_refresh_data()
@@ -2817,111 +2860,112 @@ if st.session_state["current_menu"] == "🏫 반":
                 st.rerun()
         show_inactive_class = st.toggle("비활성 인원 표시", value=False)
 
-    with st.expander("🛠️ 반편성 / 담임·보조·직책 일괄 지정"):
-        tab_hr, tab_assign, tab_rename = st.tabs(["🧑‍🏫 담임·보조·직책 일괄 지정", "👥 인원 반편성 이동", "✏️ 반 이름 일괄 수정"])
+    if is_admin_user:
+        with st.expander("🛠️ 반편성 / 담임·보조·직책 일괄 지정 (관리자)"):
+            tab_hr, tab_assign, tab_rename = st.tabs(["🧑‍🏫 담임·보조·직책 일괄 지정", "👥 인원 반편성 이동", "✏️ 반 이름 일괄 수정"])
 
-        with tab_hr:
-            st.caption("선생님은 '선생님' 그룹에 모아두고, 아래에서 직책·담당반·역할(담임/보조)을 한 번에 저장하세요.")
-            staff_hr = df[(df["role"].isin(["teacher", "pastor"])) & (~df["is_inactive"])].copy()
-            if not staff_hr.empty:
-                staff_hr["_s"] = staff_hr.apply(get_teacher_sort_tuple, axis=1)
-                staff_hr = staff_hr.sort_values(by="_s")
-                hr_cls_opts = ["없음"] + student_class_choices
-                with st.form(f"batch_hr_{current_year}"):
-                    hr_updates = {}
-                    for _, tr in staff_hr.iterrows():
-                        rid = int(tr["sheet_row"])
-                        c_pos = safe_str(tr.get("staff_pos", "")) or "없음"
-                        c_ac = safe_str(tr.get("assigned_class", "")) or "없음"
-                        c_ar = safe_str(tr.get("assigned_role", "담임"))
-                        p_opts = STAFF_POSITIONS + ([c_pos] if c_pos not in STAFF_POSITIONS else [])
-                        ac_o = hr_cls_opts + ([c_ac] if c_ac not in hr_cls_opts else [])
+            with tab_hr:
+                st.caption("선생님은 '선생님' 그룹에 모아두고, 아래에서 직책·담당반·역할(담임/보조)을 한 번에 저장하세요.")
+                staff_hr = df[(df["role"].isin(["teacher", "pastor"])) & (~df["is_inactive"])].copy()
+                if not staff_hr.empty:
+                    staff_hr["_s"] = staff_hr.apply(get_teacher_sort_tuple, axis=1)
+                    staff_hr = staff_hr.sort_values(by="_s")
+                    hr_cls_opts = ["없음"] + student_class_choices
+                    with st.form(f"batch_hr_{current_year}"):
+                        hr_updates = {}
+                        for _, tr in staff_hr.iterrows():
+                            rid = int(tr["sheet_row"])
+                            c_pos = safe_str(tr.get("staff_pos", "")) or "없음"
+                            c_ac = safe_str(tr.get("assigned_class", "")) or "없음"
+                            c_ar = safe_str(tr.get("assigned_role", "담임"))
+                            p_opts = STAFF_POSITIONS + ([c_pos] if c_pos not in STAFF_POSITIONS else [])
+                            ac_o = hr_cls_opts + ([c_ac] if c_ac not in hr_cls_opts else [])
 
-                        r1, r2, r3, r4 = st.columns([1.4, 1.1, 1.1, 0.9], gap="small")
-                        r1.markdown(
-                            f"<div style='padding-top:9px; font-weight:700;'>🧑‍🏫 {esc(tr['이름'])} "
-                            f"<span style='font-size:0.78rem; color:#64748b;'>({esc(tr.get(class_col, ''))})</span></div>",
-                            unsafe_allow_html=True,
-                        )
-                        sp = r2.selectbox("직책", p_opts, index=p_opts.index(c_pos), label_visibility="collapsed", key=f"hp_{current_year}_{rid}")
-                        sa = r3.selectbox("담당반", ac_o, index=ac_o.index(c_ac), label_visibility="collapsed", key=f"ha_{current_year}_{rid}")
-                        sr = r4.selectbox("역할", ["담임", "보조"], index=1 if c_ar == "보조" else 0, label_visibility="collapsed", key=f"hr_{current_year}_{rid}")
-                        hr_updates[rid] = ("" if sp == "없음" else sp, format_assigned_storage(sa, sr))
+                            r1, r2, r3, r4 = st.columns([1.4, 1.1, 1.1, 0.9], gap="small")
+                            r1.markdown(
+                                f"<div style='padding-top:9px; font-weight:700;'>🧑‍🏫 {esc(tr['이름'])} "
+                                f"<span style='font-size:0.78rem; color:#64748b;'>({esc(tr.get(class_col, ''))})</span></div>",
+                                unsafe_allow_html=True,
+                            )
+                            sp = r2.selectbox("직책", p_opts, index=p_opts.index(c_pos), label_visibility="collapsed", key=f"hp_{current_year}_{rid}")
+                            sa = r3.selectbox("담당반", ac_o, index=ac_o.index(c_ac), label_visibility="collapsed", key=f"ha_{current_year}_{rid}")
+                            sr = r4.selectbox("역할", ["담임", "보조"], index=1 if c_ar == "보조" else 0, label_visibility="collapsed", key=f"hr_{current_year}_{rid}")
+                            hr_updates[rid] = ("" if sp == "없음" else sp, format_assigned_storage(sa, sr))
 
-                    if st.form_submit_button("💾 직책·담당반 일괄 저장", type="primary", use_container_width=True):
+                        if st.form_submit_button("💾 직책·담당반 일괄 저장", type="primary", use_container_width=True):
+                            try:
+                                with st.spinner("저장 중..."):
+                                    ah = ensure_roster_columns(ws, safe_get_headers(ws, headers), ["직책", "담당반"])
+                                    pi = ah.index("직책") + 1
+                                    ai = ah.index("담당반") + 1
+                                    cells = []
+                                    for rid, (pv, av) in hr_updates.items():
+                                        cells.append(gspread.Cell(rid, pi, pv))
+                                        cells.append(gspread.Cell(rid, ai, av))
+                                    chunked_update(ws, cells)
+                                finish_and_return("✅ 선생님 직책 및 담당반(담임/보조)이 저장되었습니다!")
+                            except Exception as err:
+                                st.error(f"❌ 저장 실패: {format_api_error(err)}")
+                else:
+                    st.info("등록된 활성 선생님/교역자가 없습니다.")
+
+            with tab_assign:
+                st.caption("대상 인원을 고른 뒤 배정할 반(예: 1-1~3-4, 선생님 등)으로 한 번에 이동할 수 있습니다.")
+                all_opts = df.apply(
+                    lambda r: f"[{safe_str(r.get(class_col, ''))}] {safe_str(r.get('이름', ''))} ({r['role_label']}) (행{r['sheet_row']})",
+                    axis=1,
+                ).tolist()
+                sel_tgts = st.multiselect("대상 선택", all_opts)
+                bc1, bc2 = st.columns(2, gap="small")
+                tc_ch = bc1.selectbox("배정 반/그룹 선택", base_class_choices + ["✏️ 직접 입력"])
+                tc_txt = bc2.text_input("새 반/그룹 직접 입력", placeholder="예: 1-1 또는 선생님") if tc_ch == "✏️ 직접 입력" else ""
+                final_tc = tc_txt.strip() if tc_ch == "✏️ 직접 입력" else tc_ch
+
+                if st.button("📌 선택 인원 반편성 적용", type="primary", use_container_width=True):
+                    if not sel_tgts or not final_tc:
+                        st.error("대상 인원과 배정할 반을 선택해주세요.")
+                    else:
                         try:
-                            with st.spinner("저장 중..."):
-                                ah = ensure_roster_columns(ws, safe_get_headers(ws, headers), ["직책", "담당반"])
-                                pi = ah.index("직책") + 1
-                                ai = ah.index("담당반") + 1
+                            with st.spinner("반편성 반영 중..."):
+                                ah = safe_get_headers(ws, headers)
                                 cells = []
-                                for rid, (pv, av) in hr_updates.items():
-                                    cells.append(gspread.Cell(rid, pi, pv))
-                                    cells.append(gspread.Cell(rid, ai, av))
-                                chunked_update(ws, cells)
-                            finish_and_return("✅ 선생님 직책 및 담당반(담임/보조)이 저장되었습니다!")
+                                for ls in sel_tgts:
+                                    m = re.search(r"\(행(\d+)\)$", ls)
+                                    if m:
+                                        ri = int(m.group(1))
+                                        for ck in ["학년(담임)", "반"]:
+                                            if ck in ah:
+                                                cells.append(gspread.Cell(ri, ah.index(ck) + 1, final_tc))
+                                if cells:
+                                    chunked_update(ws, cells)
+                            finish_and_return(f"✅ {len(sel_tgts)}명 → '{final_tc}' 반편성 완료!")
                         except Exception as err:
-                            st.error(f"❌ 저장 실패: {format_api_error(err)}")
-            else:
-                st.info("등록된 활성 선생님/교역자가 없습니다.")
+                            st.error(f"❌ 반편성 오류: {format_api_error(err)}")
 
-        with tab_assign:
-            st.caption("대상 인원을 고른 뒤 배정할 반(예: 1-1~3-4, 선생님 등)으로 한 번에 이동할 수 있습니다.")
-            all_opts = df.apply(
-                lambda r: f"[{safe_str(r.get(class_col, ''))}] {safe_str(r.get('이름', ''))} ({r['role_label']}) (행{r['sheet_row']})",
-                axis=1,
-            ).tolist()
-            sel_tgts = st.multiselect("대상 선택", all_opts)
-            bc1, bc2 = st.columns(2, gap="small")
-            tc_ch = bc1.selectbox("배정 반/그룹 선택", base_class_choices + ["✏️ 직접 입력"])
-            tc_txt = bc2.text_input("새 반/그룹 직접 입력", placeholder="예: 1-1 또는 선생님") if tc_ch == "✏️ 직접 입력" else ""
-            final_tc = tc_txt.strip() if tc_ch == "✏️ 직접 입력" else tc_ch
-
-            if st.button("📌 선택 인원 반편성 적용", type="primary", use_container_width=True):
-                if not sel_tgts or not final_tc:
-                    st.error("대상 인원과 배정할 반을 선택해주세요.")
-                else:
-                    try:
-                        with st.spinner("반편성 반영 중..."):
-                            ah = safe_get_headers(ws, headers)
-                            cells = []
-                            for ls in sel_tgts:
-                                m = re.search(r"\(행(\d+)\)$", ls)
-                                if m:
-                                    ri = int(m.group(1))
-                                    for ck in ["학년(담임)", "반"]:
-                                        if ck in ah:
-                                            cells.append(gspread.Cell(ri, ah.index(ck) + 1, final_tc))
-                            if cells:
-                                chunked_update(ws, cells)
-                        finish_and_return(f"✅ {len(sel_tgts)}명 → '{final_tc}' 반편성 완료!")
-                    except Exception as err:
-                        st.error(f"❌ 반편성 오류: {format_api_error(err)}")
-
-        with tab_rename:
-            st.caption("특정 반 전체 인원의 '학년(담임)' 이름을 한 번에 수정합니다.")
-            rn1, rn2 = st.columns(2, gap="small")
-            src_c = rn1.selectbox("변경할 기존 반", existing_classes_sorted, key="rn_src")
-            dst_c = rn2.text_input("새 반 이름", value=src_c, key="rn_dst")
-            if st.button("💾 반 이름 전체 반영", type="primary", use_container_width=True):
-                if not dst_c.strip():
-                    st.error("새 반 이름을 입력해주세요.")
-                else:
-                    try:
-                        with st.spinner("수정 중..."):
-                            rows = df[df[class_col] == src_c]["sheet_row"].tolist()
-                            ah = safe_get_headers(ws, headers)
-                            cells_rn = [
-                                gspread.Cell(int(ri), ah.index(ck) + 1, dst_c.strip())
-                                for ri in rows
-                                for ck in ["학년(담임)", "반"]
-                                if ck in ah
-                            ]
-                            if cells_rn:
-                                chunked_update(ws, cells_rn)
-                        finish_and_return(f"✅ '{src_c}' → '{dst_c.strip()}' ({len(rows)}명) 변경 완료!")
-                    except Exception as err:
-                        st.error(f"❌ 반 이름 수정 오류: {format_api_error(err)}")
+            with tab_rename:
+                st.caption("특정 반 전체 인원의 '학년(담임)' 이름을 한 번에 수정합니다.")
+                rn1, rn2 = st.columns(2, gap="small")
+                src_c = rn1.selectbox("변경할 기존 반", existing_classes_sorted, key="rn_src")
+                dst_c = rn2.text_input("새 반 이름", value=src_c, key="rn_dst")
+                if st.button("💾 반 이름 전체 반영", type="primary", use_container_width=True):
+                    if not dst_c.strip():
+                        st.error("새 반 이름을 입력해주세요.")
+                    else:
+                        try:
+                            with st.spinner("수정 중..."):
+                                rows = df[df[class_col] == src_c]["sheet_row"].tolist()
+                                ah = safe_get_headers(ws, headers)
+                                cells_rn = [
+                                    gspread.Cell(int(ri), ah.index(ck) + 1, dst_c.strip())
+                                    for ri in rows
+                                    for ck in ["학년(담임)", "반"]
+                                    if ck in ah
+                                ]
+                                if cells_rn:
+                                    chunked_update(ws, cells_rn)
+                            finish_and_return(f"✅ '{src_c}' → '{dst_c.strip()}' ({len(rows)}명) 변경 완료!")
+                        except Exception as err:
+                            st.error(f"❌ 반 이름 수정 오류: {format_api_error(err)}")
 
     all_classes = existing_classes_sorted if sel_class_view == "전체반" else [sel_class_view]
     for cls_idx, cls_name in enumerate(all_classes):
@@ -2986,7 +3030,7 @@ if st.session_state["current_menu"] == "🏫 반":
                     args=("✅ 출석", cls_str),
                 )
 
-            # 반 상단 담임 / 보조선생님 카드 (동일한 반응형 Grid 사용 -> 폴드 펼침에서도 1칸 깔끔 유지)
+            # 반 상단 담임 / 보조선생님 카드
             if ext_teachers:
                 with safe_container(key=f"mgrid_hr_{current_year}_{cls_idx}"):
                     st.markdown('<span class="mgrid-flag"></span>', unsafe_allow_html=True)
@@ -3460,7 +3504,7 @@ elif st.session_state["current_menu"] == "✅ 출석":
         else:
             st.info("아직 기록된 출석 주차 열이 없습니다.")
 
-elif st.session_state["current_menu"] == "📋 교적부 관리":
+elif st.session_state["current_menu"] == "📋 교적부 관리" and is_admin_user:
     st.markdown(f"#### 📋 {current_year}년 교적부 통합 관리")
 
     # 세부 현황 대시보드 (이사 / 졸업 / 안나옴 / 타교회 / 기타 개별 집계)
@@ -3547,7 +3591,7 @@ elif st.session_state["current_menu"] == "📋 교적부 관리":
             except Exception as err:
                 st.error(f"❌ 등록 실패: {format_api_error(err)}")
 
-elif st.session_state["current_menu"] == "🌱 새친구":
+elif st.session_state["current_menu"] == "🌱 새친구" and is_admin_user:
     st.markdown(f"#### 🌱 {current_year}년 새친구 명단")
     news = df[df["is_new_friend"] & (~df["is_inactive"])].copy()
     if not news.empty:
@@ -4000,7 +4044,7 @@ elif st.session_state["current_menu"] == "⚙️ 행사":
             except Exception as err:
                 st.error(f"❌ 삭제 실패: {format_api_error(err)}")
 
-elif st.session_state["current_menu"] == "📊 통계":
+elif st.session_state["current_menu"] == "📊 통계" and is_admin_user:
     st.markdown(f"#### 📊 {current_year}년 통계 및 누적 출석")
     st.markdown(
         f"<div class='summary-strip'>"
@@ -4173,7 +4217,7 @@ elif st.session_state["current_menu"] == "🧾 비용집행관리" and is_admin_
                                     unsafe_allow_html=True,
                                 )
 
-                # 월별 집행 요약 보기 복구
+                # 월별 집행 요약 보기
                 with st.expander("📅 월별 집행 요약 보기", expanded=False):
                     m_df = rc.dropna(subset=["dt"]).copy()
                     if not m_df.empty:
